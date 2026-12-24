@@ -1,61 +1,145 @@
-# Demo Devices Template
+# Swiss avalanche bulletin
 
-This is the user documentation of the integration. Gladys re-hosts this file
-and shows a permanent **Documentation** link to it in the Configuration screen
-(in the user's language, with English as the fallback) — it is when
-configuring that the user needs it most. Keep the short onboarding hints in
-the `section` blocks of the manifest `config_schema`; put the long
-step-by-step (screenshots, troubleshooting…) here.
+Unofficial integration for Gladys Assistant: the **danger level** and the
+**whole avalanche bulletin** of the
+[SLF](https://www.slf.ch/en/avalanche-bulletin-and-snow-situation/) for the
+Swiss warning regions you choose. Open data: no account, no key.
+
+> **This is not a safety system.** For any decision in the mountains, use the
+> [official bulletin](https://www.slf.ch/en/avalanche-bulletin-and-snow-situation/)
+> and your own assessment on site. A reading may be late, a message may not
+> arrive, and a danger level is an estimate for a whole region.
+>
+> This integration is not affiliated with, nor endorsed by, the SLF or the WSL.
+> Their names are used only to say where the data comes from. No logo is used.
+>
+> It was never tested with a real Gladys installation: it was read against the
+> live SLF service (December 2026) and tested on a simulated Gladys with
+> synthetic bulletins.
 
 ## What you get
 
-Six demo devices show up after installation: a weather station (real data
-from Open-Meteo), a switch, a dimmable light, a smart plug with power
-metering, a motion sensor and a camera.
+One device per warning region, with:
 
-## Configuration
+| Feature                    | Values                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| Danger level (-1: unknown) | 1 low, 2 moderate, 3 considerable, 4 high, 5 very high; **-1 unknown**                      |
+| Danger level (name)        | the level in words, with the SLF's refinement when given (3-, 3=, 3+), or why it is unknown |
+| Avalanche bulletin         | the whole bulletin in force (text)                                                          |
 
-1. Open the **Configuration** tab of the integration.
-2. Set the **latitude** and **longitude** the demo weather station should
-   observe (they default to Paris), and pick your temperature unit.
-   The **refresh interval** sets how often the weather station and the
-   plug's power are read: every 5 minutes by default, every minute at most.
-3. Save: the devices appear in the **Discovery** tab, ready to be added.
+When a bulletin gives several levels (above and below an elevation, earlier and
+later in the period), the level is the **highest** one, and the text lists them
+all.
 
-The **Prefer the local connection** toggle drives the demo plug: it reports
-the channel it actually uses as a badge (local or cloud), with an orange dot
-when it runs degraded (local refused, cloud fallback).
+### -1 is not "no danger"
 
-## Actions
+The level is -1, the text of the old bulletin is no longer shown, and the name
+says why, when:
 
-- **Test the weather provider** — performs a live request to Open-Meteo and
-  shows the current temperature and humidity under the button.
-- **Identify a device** — pick one of your devices in the list and it will
-  signal itself (the demo light "blinks" in the logs).
+- the last bulletin has **expired** and the new one has not been read yet;
+- the region has no bulletin in force, or the bulletin could not be read;
+- the SLF gives no level for the region ("no rating", "no snow");
+- the bulletin could not be confirmed with the SLF for 3 hours (or 3 reading
+  intervals if longer), even if its period has not ended.
+
+**In a scene, test -1 first**: "level below 3" is true for -1. For "the danger
+is low or moderate", use "level at least 1 **and** below 3".
+
+Outside winter the SLF usually publishes no bulletin: the level is -1, the
+name says "no bulletin in force (usual outside winter)" and the integration
+stays connected.
+
+### The whole bulletin
+
+The text holds, in this order: level and region, validity, publication, next
+update announced, the levels of the period, highlights, each avalanche problem
+(with its level, elevation, aspects and zone), avalanche activity, snowpack,
+travel advisory, tendency, weather review and forecast, then the link, the
+attribution and the time of the reading. A part the SLF does not give is not
+listed.
+
+The words are the SLF's. The integration lays them out again: headings of its
+own, plain text instead of HTML, and two avalanche problems with the same text
+shown once under both names.
+
+A bulletin is **not cut in the middle**: when Gladys limits the length (2000
+characters in a widget card, 1000 in a scene event, 9000 in the scene action),
+a part that does not fit is left out whole and the text says so, with the link
+to the official bulletin.
+
+Not shown: the weather measurements in tables (`customData.CH.weather`), the
+evolution of the danger (`dangerRatingEvolution`, not documented by the SLF),
+the grouping of problems (`aggregation`) and the internal ids (`bulletinID`,
+`problemID`). The maps, the snow profiles and the measured values are on the
+site of the SLF.
+
+## Setup
+
+1. Install the integration from the store.
+2. In **Warning regions**, type names or codes separated by commas, 10 at most:
+   `Davos, CH-7112`. The **Search a region** button gives the names and codes.
+   A name that fits several regions is not guessed: the status asks for the
+   code.
+3. Choose the language (English, French, German, Italian) and the interval (60
+   minutes by default, 30 to 120), and save.
+4. Open the **Discovery** tab and add the devices.
+
+The SLF writes in German first: around 17:00 the other languages may come up to
+an hour later. A bulletin that is not in the chosen language is shown with a
+line that says so.
+
+The **Test** button shows the levels of the last reading. It reads the SLF only
+when a reading is due.
 
 ## Scenes
 
-The integration adds its own cards to the scene editor (Gladys 5.1 or
-later), under the **Integrations** category:
-
-- **Motion detected** (trigger) — starts the scene when a demo motion sensor
-  sees something move. Optionally pick the sensor and what moved (person,
-  animal); left empty, any detection matches. The following actions can
-  read what moved with `{{triggerEvent.data.target}}`.
-- **Identify a device** (action) — makes the chosen device signal itself.
-  It returns whether the device could signal itself, so the following
-  actions can depend on it.
+- Trigger **Avalanche danger level reached**: pick the region and the level (2
+  to 5). It fires when the level in force reaches it, once per bulletin period:
+  at 4, the triggers for 2, 3 and 4 fire. The morning update of the same period
+  does not fire a level again; a rise fires the new levels. The next bulletin
+  (every evening) fires again. It fires too for a bulletin already in force
+  when the device is added. Variables: region, level, level name, title, text
+  (1000 characters, whole parts), validity, link.
+- Gladys cannot take the event: it is kept and tried again (1 minute, doubled
+  up to 30 minutes, 50 tries at most) until the bulletin ends or the level
+  falls. An event Gladys refuses (HTTP 400, 404) is not sent again, and the
+  status says so.
+- An unknown level fires nothing. To be warned of it, make a scene on the
+  "Danger level" feature equal to -1.
+- Action **Avalanche bulletin**: the level and the bulletin in force of a
+  region, from the last reading (no request), for a message. Outputs: region,
+  level, level name, text, valid from, valid until, link.
 
 ## Dashboard
 
-Add the **Demo status** widget to a dashboard: it shows the live
-temperature of the weather station and the power of the office plug, the
-connection the plug currently uses (orange when degraded) and the observed
-location. Its **Identify the light** button makes the demo light signal
-itself.
+The **Avalanche bulletin** widget shows the level of a region, its validity and
+one card per part of the bulletin (8 at most: the others are said, with the
+link).
 
-## Troubleshooting
+## Pace and limits
 
-The integration logs everything it does: check the integration logs from the
-Gladys UI (or `docker logs` on the host) with `LOG_LEVEL=debug` for the full
-detail.
+- One request reads the whole country (about 80 KB compressed), once per
+  interval, whatever you do: test, search, saved configuration, new device,
+  restart. Only a language not read yet is read at once. An unchanged bulletin
+  is not downloaded again.
+- A reading due shortly before the end of a bulletin is moved after it (1 to 4
+  minutes, drawn at random so that every home does not ask together). So the
+  level may be unknown for a few minutes around 17:00.
+- When the SLF asks to slow down (429) or is down (5xx), the readings pause: its
+  `Retry-After`, or 1 minute doubled at each failure, 6 hours at most. The pause
+  is kept across a restart.
+- An unexpected answer (error page, broken or empty file) is an error, said in
+  the status, not an empty bulletin.
+- When `/data` cannot be read, nothing is read nor sent and the status says so;
+  it is tried again every 10 seconds.
+
+## Data and licence
+
+Source: **WSL Institute for Snow and Avalanche Research SLF**,
+[www.slf.ch](https://www.slf.ch/en/), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes made: text
+laid out again, see "The whole bulletin". Field observations and remarks on the
+bulletin itself go to the SLF: <https://pro.slf.ch/reply/public/#/>. Problems of
+this integration go to its
+[GitHub page](https://github.com/LM1LC3N7/gladys-swiss-avalanche/issues), not to
+the SLF.

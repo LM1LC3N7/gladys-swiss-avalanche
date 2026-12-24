@@ -1,177 +1,425 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Swiss avalanche bulletin",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Unofficial: avalanche danger level and whole SLF bulletin for your Swiss region.",
+    "fr": "Non officiel : niveau de danger d'avalanche et bulletin complet du SLF pour votre région."
   },
-  "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
-  "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
-  "transports": ["local", "cloud"],
+  "version": "0.1.0",
+  "docker_image": "ghcr.io/lm1lc3n7/gladys-swiss-avalanche:0.1.0",
+  "gladys_version": ">=5.3.0",
+  "cover_image": "https://raw.githubusercontent.com/LM1LC3N7/gladys-swiss-avalanche/main/cover.png",
+  "categories": ["environment", "security"],
+  "countries": ["CH"],
+  "transports": ["cloud"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "The Swiss avalanche bulletin in Gladys",
+        "fr": "Le bulletin d'avalanches suisse dans Gladys"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Unofficial connector, not affiliated with nor endorsed by the SLF. It reads the open bulletin of the SLF (no account, no key) for the warning regions you type below: one device per region with the danger level and the whole bulletin, a \"danger level reached\" scene trigger, a scene action and a widget. An unknown level is -1: it is not \"no danger\". This is NOT a safety system: in the mountains, decide only with the official bulletin and your own assessment on site. Source: WSL Institute for Snow and Avalanche Research SLF, www.slf.ch (CC BY 4.0, text laid out again).",
+        "fr": "Connecteur non officiel, sans lien avec le SLF et non approuvé par lui. Il lit le bulletin ouvert du SLF (sans compte ni clé) pour les régions saisies ci-dessous : un appareil par région avec le niveau de danger et le bulletin complet, un déclencheur de scène « niveau de danger atteint », une action de scène et un widget. Un niveau inconnu vaut -1 : ce n'est pas « aucun danger ». Ce n'est PAS un système de sécurité : en montagne, ne décidez que sur le bulletin officiel et votre propre évaluation sur place. Source : WSL Institute for Snow and Avalanche Research SLF, www.slf.ch (CC BY 4.0, texte remis en page)."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://www.slf.ch/en/avalanche-bulletin-and-snow-situation/",
+          "label": {
+            "en": "Official bulletin (English)",
+            "fr": "Bulletin officiel (anglais)"
+          }
+        },
+        {
+          "url": "https://www.slf.ch/fr/bulletin-davalanches-et-situation-nivologique/",
+          "label": {
+            "en": "Official bulletin (French)",
+            "fr": "Bulletin officiel (français)"
+          }
+        },
+        {
+          "url": "https://creativecommons.org/licenses/by/4.0/",
+          "label": {
+            "en": "CC BY 4.0 licence",
+            "fr": "Licence CC BY 4.0"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-swiss-avalanche/blob/main/docs/en.md",
+          "label": {
+            "en": "Guide (English)",
+            "fr": "Guide (anglais)"
+          }
+        },
+        {
+          "url": "https://github.com/LM1LC3N7/gladys-swiss-avalanche/blob/main/docs/fr.md",
+          "label": {
+            "en": "Guide (French)",
+            "fr": "Guide (français)"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
-      "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
-    },
-    {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
-      },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
-      "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
+      "key": "regions",
+      "type": "string",
       "required": false,
-      "default": "celsius",
+      "label": {
+        "en": "Warning regions",
+        "fr": "Régions du bulletin"
+      },
+      "description": {
+        "en": "Warning regions of the SLF by name or code (CH-1234), separated by commas, 10 at most: each one is offered in the Discovery tab. The \"Search a region\" button gives the names and the codes.",
+        "fr": "Régions du SLF par nom ou par code (CH-1234), séparées par des virgules, 10 au plus : chacune est proposée dans l'onglet Découverte. Le bouton « Chercher une région » donne les noms et les codes."
+      },
+      "placeholder": {
+        "en": "e.g. Davos, CH-7112",
+        "fr": "ex. Davos, CH-7112"
+      }
+    },
+    {
+      "key": "language",
+      "type": "select",
+      "required": false,
+      "default": "en",
+      "label": {
+        "en": "Language of the bulletin",
+        "fr": "Langue du bulletin"
+      },
+      "description": {
+        "en": "The language of the bulletin and of the device names. The SLF writes in German first: the other languages may come up to an hour later.",
+        "fr": "La langue du bulletin et des noms d'appareils. Le SLF écrit d'abord en allemand : les autres langues peuvent arriver jusqu'à une heure plus tard."
+      },
       "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
+        {
+          "value": "en",
+          "label": {
+            "en": "English",
+            "fr": "Anglais"
+          }
+        },
+        {
+          "value": "fr",
+          "label": {
+            "en": "French",
+            "fr": "Français"
+          }
+        },
+        {
+          "value": "de",
+          "label": {
+            "en": "German",
+            "fr": "Allemand"
+          }
+        },
+        {
+          "value": "it",
+          "label": {
+            "en": "Italian",
+            "fr": "Italien"
+          }
+        }
       ]
     },
     {
-      "key": "poll_frequency",
+      "key": "poll_minutes",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
-      "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
-      },
       "required": false,
-      "default": 300,
-      "min": 60,
-      "max": 3600
+      "default": 60,
+      "min": 30,
+      "max": 120,
+      "label": {
+        "en": "Reading interval (minutes)",
+        "fr": "Intervalle de lecture (minutes)"
+      },
+      "description": {
+        "en": "How often the bulletin is read (30 minutes at least). The SLF publishes at 17:00, and at 8:00 too when the danger is high enough.",
+        "fr": "Fréquence de lecture du bulletin (30 minutes au moins). Le SLF publie à 17 h, et aussi à 8 h quand le danger est assez élevé."
+      }
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
-      "timeout_seconds": 30
+      "key": "test_connection",
+      "timeout_seconds": 60,
+      "label": {
+        "en": "Test",
+        "fr": "Tester"
+      },
+      "description": {
+        "en": "Shows the regions and their levels from the last reading (reads the bulletin when a reading is due).",
+        "fr": "Affiche les régions et leurs niveaux d'après la dernière lecture (lit le bulletin quand une lecture est due)."
+      }
     },
     {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
-    }
-  ],
-  "scene_triggers": [
-    {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "search_region",
+      "timeout_seconds": 30,
+      "label": {
+        "en": "Search a region",
+        "fr": "Chercher une région"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "Finds the warning regions of the SLF whose name contains the text, with their code.",
+        "fr": "Trouve les régions du SLF dont le nom contient le texte, avec leur code."
       },
       "fields": [
         {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
-        }
-      ],
-      "variables": [
-        {
-          "key": "target",
+          "key": "query",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
-        }
-      ]
-    }
-  ],
-  "scene_actions": [
-    {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
-      },
-      "timeout_seconds": 15,
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ],
-      "outputs": [
-        {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "required": true,
+          "label": {
+            "en": "Part of the name",
+            "fr": "Partie du nom"
+          },
+          "placeholder": {
+            "en": "Davos",
+            "fr": "Davos"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "bulletin",
+      "label": {
+        "en": "Avalanche bulletin",
+        "fr": "Bulletin d'avalanches"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Danger level of a region and the parts of its bulletin in force.",
+        "fr": "Niveau de danger d'une région et les parties de son bulletin en vigueur."
+      },
+      "icon": "alert-triangle",
+      "settings": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Region",
+            "fr": "Région"
+          }
+        }
+      ]
+    }
+  ],
+  "scene_triggers": [
+    {
+      "key": "danger_level_reached",
+      "label": {
+        "en": "Avalanche danger level reached",
+        "fr": "Niveau de danger d'avalanche atteint"
+      },
+      "description": {
+        "en": "The danger level in force reaches the chosen level for the region. Fires once per bulletin period and level (a rise to a higher level fires that one). Not a safety system.",
+        "fr": "Le niveau de danger en vigueur atteint le niveau choisi pour la région. Se déclenche une fois par période de bulletin et par niveau (une hausse déclenche le niveau plus haut). Pas un système de sécurité."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Region",
+            "fr": "Région"
+          }
+        },
+        {
+          "key": "min_level",
+          "type": "select",
+          "required": true,
+          "label": {
+            "en": "Level reached",
+            "fr": "Niveau atteint"
+          },
+          "options": [
+            {
+              "value": "2",
+              "label": {
+                "en": "2 – moderate",
+                "fr": "2 – limité"
+              }
+            },
+            {
+              "value": "3",
+              "label": {
+                "en": "3 – considerable",
+                "fr": "3 – marqué"
+              }
+            },
+            {
+              "value": "4",
+              "label": {
+                "en": "4 – high",
+                "fr": "4 – fort"
+              }
+            },
+            {
+              "value": "5",
+              "label": {
+                "en": "5 – very high",
+                "fr": "5 – très fort"
+              }
+            }
+          ]
+        }
+      ],
+      "variables": [
+        {
+          "key": "region",
+          "type": "string",
+          "label": {
+            "en": "Region",
+            "fr": "Région"
+          }
+        },
+        {
+          "key": "level",
+          "type": "number",
+          "label": {
+            "en": "Danger level (1-5, -1 unknown)",
+            "fr": "Niveau de danger (1-5, -1 inconnu)"
+          }
+        },
+        {
+          "key": "level_name",
+          "type": "string",
+          "label": {
+            "en": "Danger level (name)",
+            "fr": "Niveau de danger (texte)"
+          }
+        },
+        {
+          "key": "title",
+          "type": "string",
+          "label": {
+            "en": "Title",
+            "fr": "Titre"
+          }
+        },
+        {
+          "key": "text",
+          "type": "string",
+          "label": {
+            "en": "Bulletin (1000 characters, then the link)",
+            "fr": "Bulletin (1000 caractères, puis le lien)"
+          }
+        },
+        {
+          "key": "valid_from",
+          "type": "string",
+          "label": {
+            "en": "Valid from (ISO)",
+            "fr": "Valable à partir de (ISO)"
+          }
+        },
+        {
+          "key": "valid_to",
+          "type": "string",
+          "label": {
+            "en": "Valid until (ISO)",
+            "fr": "Valable jusqu'à (ISO)"
+          }
+        },
+        {
+          "key": "link",
+          "type": "string",
+          "label": {
+            "en": "Link to the official bulletin",
+            "fr": "Lien vers le bulletin officiel"
+          }
+        }
+      ]
+    }
+  ],
+  "scene_actions": [
+    {
+      "key": "get_bulletin",
+      "label": {
+        "en": "Avalanche bulletin",
+        "fr": "Bulletin d'avalanches"
+      },
+      "description": {
+        "en": "The level and the bulletin in force for a region, from the last reading, for a message or a condition. An unknown level is -1.",
+        "fr": "Le niveau et le bulletin en vigueur d'une région, d'après la dernière lecture, pour un message ou une condition. Un niveau inconnu vaut -1."
+      },
+      "timeout_seconds": 10,
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "required": true,
+          "label": {
+            "en": "Region",
+            "fr": "Région"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "key": "region",
+          "type": "string",
+          "label": {
+            "en": "Region",
+            "fr": "Région"
+          }
+        },
+        {
+          "key": "level",
+          "type": "number",
+          "label": {
+            "en": "Danger level (1-5, -1 unknown)",
+            "fr": "Niveau de danger (1-5, -1 inconnu)"
+          }
+        },
+        {
+          "key": "level_name",
+          "type": "string",
+          "label": {
+            "en": "Danger level (name)",
+            "fr": "Niveau de danger (texte)"
+          }
+        },
+        {
+          "key": "text",
+          "type": "string",
+          "label": {
+            "en": "Bulletin in force, with the attribution",
+            "fr": "Bulletin en vigueur, avec l'attribution"
+          }
+        },
+        {
+          "key": "valid_from",
+          "type": "string",
+          "label": {
+            "en": "Valid from (ISO)",
+            "fr": "Valable à partir de (ISO)"
+          }
+        },
+        {
+          "key": "valid_to",
+          "type": "string",
+          "label": {
+            "en": "Valid until (ISO)",
+            "fr": "Valable jusqu'à (ISO)"
+          }
+        },
+        {
+          "key": "link",
+          "type": "string",
+          "label": {
+            "en": "Link to the official bulletin",
+            "fr": "Lien vers le bulletin officiel"
+          }
+        }
+      ]
     }
   ]
 }

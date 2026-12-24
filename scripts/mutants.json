@@ -1,0 +1,260 @@
+[
+  {
+    "name": "decompressed size not bounded",
+    "file": "src/http.js",
+    "from": "if (size > maxBytes) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "a 304 never asked is accepted",
+    "file": "src/http.js",
+    "from": "(status === 304 && conditional)",
+    "to": "status === 304"
+  },
+  {
+    "name": "Retry-After of a 429 ignored",
+    "file": "src/http.js",
+    "from": "too many requests', {\n      status,\n      retryAfter: parseRetryAfter(headers['retry-after'], now),",
+    "to": "too many requests', {\n      status,"
+  },
+  {
+    "name": "an empty body is an empty object",
+    "file": "src/http.js",
+    "from": "throw new SlfError('bad_response', 'empty answer');",
+    "to": "return { bulletins: [] };"
+  },
+  {
+    "name": "a bulletin still in force at its end",
+    "file": "src/model.js",
+    "from": "now < b.validTo",
+    "to": "now <= b.validTo"
+  },
+  {
+    "name": "a future bulletin shown as current",
+    "file": "src/model.js",
+    "from": "b.validFrom <= now && now",
+    "to": "now"
+  },
+  {
+    "name": "unknown rating value skipped",
+    "file": "src/model.js",
+    "from": "if (level === null) return { level: null, subdivision: null, reason: 'unreadable' };",
+    "to": "if (level === null) continue;"
+  },
+  {
+    "name": "the lowest rating kept",
+    "file": "src/model.js",
+    "from": "rank > best.rank",
+    "to": "rank < best.rank"
+  },
+  {
+    "name": "no bulletin list = no bulletin",
+    "file": "src/model.js",
+    "from": "!isObject(json) || !Array.isArray(json.bulletins)",
+    "to": "!isObject(json)"
+  },
+  {
+    "name": "nothing readable = no bulletin",
+    "file": "src/model.js",
+    "from": "if (json.bulletins.length && !bulletins.size) {",
+    "to": "if (false) {"
+  },
+  {
+    "name": "unreadable bulletin of a region ignored",
+    "file": "src/model.js",
+    "from": "if (reading.unreadable.has(id)) return unknown('unreadable');",
+    "to": ""
+  },
+  {
+    "name": "stale reading shown as current",
+    "file": "src/model.js",
+    "from": "if (stale) return unknown('stale');",
+    "to": ""
+  },
+  {
+    "name": "lost bulletins not said",
+    "file": "src/model.js",
+    "from": "reading.lost ? 'unreadable' : 'absent'",
+    "to": "'absent'"
+  },
+  {
+    "name": "a part too long kept in full",
+    "file": "src/model.js",
+    "from": "body.length > LIMITS.part ? null : body",
+    "to": "body"
+  },
+  {
+    "name": "ambiguous region guessed",
+    "file": "src/model.js",
+    "from": "if (kept.length === 1) found",
+    "to": "if (kept.length >= 1) found"
+  },
+  {
+    "name": "text cut in the middle",
+    "file": "src/i18n.js",
+    "from": "if (whole.length <= max) return whole;",
+    "to": "if (whole.length > 0) return whole.slice(0, max);"
+  },
+  {
+    "name": "no word on the parts left out",
+    "file": "src/i18n.js",
+    "from": "...body.slice(0, n), note(body.length - n), last",
+    "to": "...body.slice(0, n), last"
+  },
+  {
+    "name": "attempt not saved before the request",
+    "file": "src/app.js",
+    "from": "    await this.save();\n    if (this.closed) return;\n    try {",
+    "to": "    try {"
+  },
+  {
+    "name": "attempts of /data forgotten",
+    "file": "src/app.js",
+    "from": "this.attemptMono.set(lang, mono - (now - at));",
+    "to": ""
+  },
+  {
+    "name": "pause of /data forgotten",
+    "file": "src/app.js",
+    "from": "this.pause = { due: mono + (this.memory.pause.until - now) };",
+    "to": ""
+  },
+  {
+    "name": "no pause after a 5xx",
+    "file": "src/app.js",
+    "from": "err?.kind === 'rate_limited' || err?.kind === 'unavailable'",
+    "to": "err?.kind === 'rate_limited'"
+  },
+  {
+    "name": "pause not doubled",
+    "file": "src/app.js",
+    "from": "2 ** Math.min(streak - 1, 12)",
+    "to": "1"
+  },
+  {
+    "name": "pause over 6 h",
+    "file": "src/app.js",
+    "from": "Math.min(TIMINGS.pauseMax, Math.max(TIMINGS.pauseMin, err.retryAfter ?? 0, grown))",
+    "to": "Math.max(TIMINGS.pauseMin, err.retryAfter ?? 0, grown)"
+  },
+  {
+    "name": "never stale",
+    "file": "src/app.js",
+    "from": "return this.okMono === undefined || mono - this.okMono > this.staleMs;",
+    "to": "return false;"
+  },
+  {
+    "name": "clock of the machine used",
+    "file": "src/app.js",
+    "from": "if (this.anchor) return this.anchor.server + (mono - this.anchor.mono);",
+    "to": ""
+  },
+  {
+    "name": "cycle not moved after the end",
+    "file": "src/app.js",
+    "from": "if (last !== undefined && !this.problem) due = this.afterPublication(due, mono);",
+    "to": ""
+  },
+  {
+    "name": "ETag of another language",
+    "file": "src/app.js",
+    "from": "!reading?.etag || reading.lang !== lang",
+    "to": "!reading?.etag"
+  },
+  {
+    "name": "event sent before it is saved",
+    "file": "src/app.js",
+    "from": "if (!(await this.save())) {",
+    "to": "this.flushOutbox();\n      if (!(await this.save())) {"
+  },
+  {
+    "name": "unsaved event sent",
+    "file": "src/app.js",
+    "from": "        for (const p of fresh) delete this.memory.outbox[p.key];\n        return;",
+    "to": ""
+  },
+  {
+    "name": "ended event sent",
+    "file": "src/app.js",
+    "from": "entry.until <= this.sourceNow(mono) || this.outdated(key)",
+    "to": "this.outdated(key)"
+  },
+  {
+    "name": "event of a level that fell sent",
+    "file": "src/app.js",
+    "from": "entry.until <= this.sourceNow(mono) || this.outdated(key)",
+    "to": "entry.until <= this.sourceNow(mono)"
+  },
+  {
+    "name": "event tried without end",
+    "file": "src/app.js",
+    "from": "entry.tries >= EVENT_TRIES",
+    "to": "false"
+  },
+  {
+    "name": "refused event sent again",
+    "file": "src/app.js",
+    "from": "status >= 400 && status < 500 &&",
+    "to": "false &&"
+  },
+  {
+    "name": "429 of Gladys given up",
+    "file": "src/app.js",
+    "from": " && status !== 429",
+    "to": ""
+  },
+  {
+    "name": "refusal said for ever",
+    "file": "src/app.js",
+    "from": "this.eventRefused = undefined;\n      } catch",
+    "to": "} catch"
+  },
+  {
+    "name": "/data tried once only",
+    "file": "src/app.js",
+    "from": "if (await this.ensureLoaded()) await this.afterLoad();",
+    "to": ""
+  },
+  {
+    "name": "scene action from an old evaluation",
+    "file": "src/app.js",
+    "from": "const view = this.viewOf(id, this.monotonic());\n    const content",
+    "to": "const view = this.views.get(fields.device);\n    const content"
+  },
+  {
+    "name": "unreadable /data taken as empty",
+    "file": "src/store.js",
+    "from": "throw new StoreUnreadable(err?.code ?? 'error');",
+    "to": "return {};"
+  },
+  {
+    "name": "torn /data overwritten",
+    "file": "src/store.js",
+    "from": "      // overwritten in place; when it cannot be moved, it is unreadable.\n      await this.setAside();",
+    "to": ""
+  },
+  {
+    "name": "damaged saved bulletin kept",
+    "file": "src/store.js",
+    "from": "if (list.includes(null)) covered.delete(id);",
+    "to": "if (list.includes(null)) bulletins.set(id, list.filter(Boolean));"
+  },
+  {
+    "name": "event sent again in the same period",
+    "file": "src/triggers.js",
+    "from": "if (sent[key]) continue;",
+    "to": ""
+  },
+  {
+    "name": "an unknown level is green",
+    "file": "src/widget.js",
+    "from": "COLORS[level ?? 0]",
+    "to": "COLORS[level ?? 1]"
+  },
+  {
+    "name": "interval not bounded",
+    "file": "src/config.js",
+    "from": "Math.min(max, Math.max(min, Math.round(n)))",
+    "to": "Math.round(n)"
+  }
+]
