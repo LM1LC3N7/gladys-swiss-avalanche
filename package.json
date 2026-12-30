@@ -1,6 +1,6 @@
 {
   "name": "gladys-swiss-avalanche",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Swiss avalanche bulletin (SLF open data) for the regions you choose, in Gladys Assistant: danger level and whole bulletin. Unofficial, not affiliated with the SLF.",
   "type": "module",

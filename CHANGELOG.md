@@ -10,6 +10,8 @@ the notes of the version's GitHub Release.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-30
+
 ### Added
 
 - The Swiss avalanche bulletin of the SLF for up to 10 warning regions typed by
@@ -22,3 +24,6 @@ the notes of the version's GitHub Release.
   with its reason, and its old text is not shown.
 - A failed reading, or a bulletin not published yet, is read again after 5, 15 and
   30 minutes, then at every interval.
+
+[Unreleased]: https://github.com/LM1LC3N7/gladys-swiss-avalanche/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/LM1LC3N7/gladys-swiss-avalanche/releases/tag/v0.1.1
