@@ -76,7 +76,7 @@ test/helpers/     a fake SLF (synthetic bulletins), virtual and real clocks
   be written (said in the status, never repeated by the same process); marked sent
   only after Gladys took them; 401, 403, 408, 429, 5xx and network errors are tried
   again (50 tries), other 4xx given up and said until an event passes. An unknown
-  level sends nothing: they wait.
+  level, or a bulletin of /data not confirmed since the start, sends nothing: they wait.
 - **/data writes** are bounded (5 s), one at a time, tried again every minute.
 - **/data** unreadable (EACCES, EIO, EISDIR, > 1 MB) is not empty: nothing is read
   nor written, tried again every 10 s; a torn file is moved to `.bad`.

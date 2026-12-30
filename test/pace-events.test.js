@@ -222,11 +222,8 @@ test('event: still failing at a restart, sent by the next process; dropped once 
       store,
       start,
       added: first.gladys.fake.devices,
-      prepare: ({ slf }) => {
-        slf.route = () => reply(400, 'bad');
-      },
     });
-    await second.clock.advance(2 * MINUTE);
+    await second.clock.advance(6 * MINUTE);
     assert.deepEqual(marks(second.gladys), expected);
     assert.deepEqual(store.data.outbox, {});
   }

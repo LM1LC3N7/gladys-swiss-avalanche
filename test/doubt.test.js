@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMemoryStore } from '../src/store.js';
 import {
+  BERNINA,
   CONFIG,
   DAVOS,
   DAY,
@@ -267,4 +268,120 @@ test('one part of the bulletin not rated: no level, never the one of the other p
     },
   });
   assert.equal(level(world), -1);
+});
+
+/** A process stopped with the events 2 and 3 of Davos not taken by Gladys. */
+async function stoppedWithEvents(t) {
+  const store = createMemoryStore();
+  const { gladys, app } = await build(t, { store });
+  gladys.publishSceneEvent = async () => {
+    throw new Error('down');
+  };
+  await addDevice(gladys, DAVOS);
+  await app.stop();
+  assert.equal(Object.keys(store.data.outbox).length, 2);
+  return { store, added: gladys.fake.devices };
+}
+
+test('event kept over a restart: waits for the SLF, then sent once if the level still reaches it', async (t) => {
+  for (const [now, expected] of [
+    ['considerable', ['2', '3']],
+    ['moderate', ['2']],
+    ['low', []],
+  ]) {
+    const kept = await stoppedWithEvents(t);
+    const world = await build(t, {
+      ...kept,
+      start: START + 2 * HOUR,
+      prepare: ({ slf }) => {
+        slf.route = cut;
+      },
+    });
+    await world.clock.advance(3 * MINUTE);
+    assert.equal(level(world), 3, 'the bulletin of /data is shown');
+    assert.deepEqual(marks(world), [], 'not sent before an answer of the SLF');
+    assert.equal(Object.keys(kept.store.data.outbox).length, 2, 'kept');
+    world.slf.bulletins = [bulletin([DAVOS], now)];
+    world.slf.route = undefined;
+    await world.clock.advance(4 * MINUTE);
+    assert.deepEqual(marks(world).sort(), expected, now);
+    assert.deepEqual(kept.store.data.outbox, {});
+    await world.clock.advance(3 * HOUR);
+    assert.deepEqual(marks(world).sort(), expected, `${now}: once`);
+  }
+});
+
+test('event kept over a stop of 2 days, clock late at the restart: given up, its bulletin has ended', async (t) => {
+  const kept = await stoppedWithEvents(t);
+  const world = await build(t, {
+    ...kept,
+    start: START + MINUTE,
+    prepare: ({ slf, clock }) => {
+      slf.shift(2 * DAY);
+      slf.bulletins[0].dangerRatings = [{ mainValue: 'low' }];
+      slf.date = () => new Date(START + 2 * DAY + clock.elapsed).toUTCString();
+    },
+  });
+  await world.clock.advance(10 * MINUTE);
+  assert.equal(level(world), 1);
+  assert.deepEqual(marks(world), []);
+  assert.deepEqual(kept.store.data.outbox, {});
+});
+
+test('a clock set right, then a failed reading: the events already sent are not sent again', async (t) => {
+  const world = await build(t, {
+    devices: [DAVOS],
+    prepare: ({ slf, clock }) => {
+      clock.wallShift = -2 * DAY;
+      slf.date = () => new Date(START + clock.elapsed).toUTCString();
+    },
+  });
+  assert.deepEqual(marks(world), ['2', '3']);
+  world.slf.route = cut;
+  world.clock.wallShift = 0;
+  await world.clock.advance(7 * MINUTE);
+  assert.ok(world.slf.requests.length >= 2, 'a reading failed');
+  world.slf.route = undefined;
+  await world.clock.advance(HOUR);
+  assert.equal(level(world), 3);
+  assert.deepEqual(marks(world), ['2', '3']);
+});
+
+test('a region with a damaged bulletin does not hold the others back at 17:00', async (t) => {
+  for (const poll of [60, 120]) {
+    for (const before of [20, 50, 100]) {
+      const world = await build(t, {
+        config: { ...CONFIG, poll_minutes: poll },
+        devices: [DAVOS],
+        start: END - 5 * HOUR - before * MINUTE,
+        prepare: ({ slf }) => {
+          slf.bulletins = [bulletin([DAVOS], 'considerable'), bulletin([BERNINA], 'damaged')];
+        },
+      });
+      await world.clock.advance(5 * HOUR + before * MINUTE);
+      world.slf.shift(DAY);
+      await world.clock.advance(6 * MINUTE);
+      assert.equal(level(world), 3, `every ${poll} min, started ${before} min before noon`);
+    }
+  }
+});
+
+test('a region without its new bulletin keeps its short waits, whatever the end of the others', async (t) => {
+  const later = new Date(END + 50 * MINUTE).toISOString();
+  const world = await build(t, {
+    devices: [DAVOS],
+    start: END - 30 * MINUTE,
+    prepare: ({ slf }) => {
+      const validTime = { startTime: new Date(END - DAY).toISOString(), endTime: later };
+      slf.bulletins = [
+        bulletin([DAVOS], 'considerable'),
+        bulletin([BERNINA], 'low', { validTime, nextUpdate: later }),
+      ];
+    },
+  });
+  await world.clock.advance(34 * MINUTE);
+  assert.equal(level(world), -1, 'read just after 17:00, not published yet');
+  world.slf.shift(DAY);
+  await world.clock.advance(5 * MINUTE);
+  assert.equal(level(world), 3);
 });

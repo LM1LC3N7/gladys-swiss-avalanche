@@ -90,7 +90,7 @@ export const TIMINGS = {
   /** A bulletin not confirmed by a good read for this long, at least, is unknown. */
   staleMin: 3 * HOUR,
   /**
-   * A cycle is moved (later only) to fall this long after the end of a
+   * A cycle is moved (later or sooner) to fall this long after the end of a
    * bulletin or its announced update: between the two, drawn once per run,
    * so that every home does not ask at the same second.
    */

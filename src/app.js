@@ -518,7 +518,11 @@ export class AvalancheApp {
     const last = this.attemptMono.get(language);
     if (last === undefined) return pause;
     let due = last + this.interval();
-    if (this.memory.retries === 0 && this.confirmed) due = this.afterPublication(last, due, mono);
+    if (!this.problem && this.confirmed) {
+      const next = this.afterPublication(last, due, mono);
+      // A region without its bulletin keeps its short waits: moved sooner only.
+      due = this.memory.retries === 0 ? next : Math.min(due, next);
+    }
     const bare = this.attemptBare.get(language) ?? -Infinity;
     const floor = mono + (bare + TIMINGS.retry[0] - this.monotonic());
     return Math.max(due, floor, pause);
@@ -717,7 +721,8 @@ export class AvalancheApp {
       if (!(err instanceof SlfError)) this.logger.error('Unexpected error', err);
     }
     if (this.closed) return;
-    this.memory.fired = pruneFired(this.memory.fired, this.sourceNow());
+    // After a good reading only: until then `sourceNow()` may be days ahead (a clock set right).
+    if (!this.problem) this.memory.fired = pruneFired(this.memory.fired, this.sourceNow());
     this.resolvePlaces();
     if (!this.problem && !this.lacking()) this.memory.retries = 0;
     // What is shown first: neither /data nor the Discovery holds it.
@@ -862,8 +867,9 @@ export class AvalancheApp {
         this.logger.warn(`Scene event ${key} given up: no longer current`);
         continue;
       }
-      // An unknown level fires nothing: kept until the level is known again.
-      if (level === null) {
+      // An unknown level fires nothing, nor a bulletin of /data the SLF has not
+      // confirmed since the start: kept until the level is known (again).
+      if (level === null || !this.confirmed) {
         this.outboxNext.delete(key);
         continue;
       }

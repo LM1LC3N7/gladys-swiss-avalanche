@@ -166,7 +166,9 @@ même couleur, 4 et 5 aussi. Lisez le chiffre et le mot, pas la couleur.
   en 6 minutes, le niveau devient inconnu.
 - Une lecture due peu avant la fin d'un bulletin est repoussée juste après (1 à 4
   minutes, tirées au hasard pour que toutes les maisons ne demandent pas
-  ensemble). Le niveau peut donc être inconnu quelques minutes vers 17 h.
+  ensemble). De même, une lecture prévue bien après la fin d'un bulletin, ou après
+  la mise à jour qu'il annonce (souvent 8 h), est avancée juste après elle. Le
+  niveau peut donc être inconnu quelques minutes vers 17 h.
 - Quand le SLF demande de ralentir (429) ou est en panne (5xx), les lectures
   s'arrêtent un moment : son `Retry-After`, sinon 1 minute doublée à chaque échec,
   6 heures au plus. La pause passe avant les attentes ci-dessus et survit à un

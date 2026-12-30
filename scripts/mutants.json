@@ -152,8 +152,8 @@
   {
     "name": "cycle not moved after the end",
     "file": "src/app.js",
-    "from": "due = this.afterPublication(last, due, mono);",
-    "to": "due = last + this.interval();"
+    "from": "const next = this.afterPublication(last, due, mono);",
+    "to": "const next = due;"
   },
   {
     "name": "ETag of another language",
@@ -358,5 +358,29 @@
     "file": "src/i18n.js",
     "from": "full.length <= NAME_MAX && !(twin && name)",
     "to": "full.length <= NAME_MAX"
+  },
+  {
+    "name": "an event sent before the SLF confirmed /data",
+    "file": "src/app.js",
+    "from": "level === null || !this.confirmed",
+    "to": "level === null"
+  },
+  {
+    "name": "events sent forgotten after a failed reading",
+    "file": "src/app.js",
+    "from": "if (!this.problem) this.memory.fired",
+    "to": "this.memory.fired"
+  },
+  {
+    "name": "one damaged region stops the reading after the end",
+    "file": "src/app.js",
+    "from": "if (!this.problem && this.confirmed) {",
+    "to": "if (this.memory.retries === 0 && this.confirmed) {"
+  },
+  {
+    "name": "short waits lost to the end of another bulletin",
+    "file": "src/app.js",
+    "from": "this.memory.retries === 0 ? next : Math.min(due, next)",
+    "to": "next"
   }
 ]

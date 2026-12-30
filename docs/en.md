@@ -155,8 +155,10 @@ color, 4 and 5 too. Read the number and the word, not the color.
   SLF, never less than 5 minutes after the last reading. Without an answer within
   6 minutes, the level becomes unknown.
 - A reading due shortly before the end of a bulletin is moved after it (1 to 4
-  minutes, drawn at random so that every home does not ask together). So the
-  level may be unknown for a few minutes around 17:00.
+  minutes, drawn at random so that every home does not ask together). Likewise, a
+  reading due long after the end of a bulletin, or after the update it announces
+  (often 8:00), is brought forward to just after it. So the level may be
+  unknown for a few minutes around 17:00.
 - When the SLF asks to slow down (429) or is down (5xx), the readings pause: its
   `Retry-After`, or 1 minute doubled at each failure, 6 hours at most. The pause
   comes before the waits above and is kept across a restart.
