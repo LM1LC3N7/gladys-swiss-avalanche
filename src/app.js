@@ -860,8 +860,9 @@ export class AvalancheApp {
       // Judged now, not at the last evaluation.
       const mono = this.clock();
       const { region, mark } = parseKey(key);
-      const { level } = this.viewOf(region, mono);
-      const followed = this.watched().some((w) => w.id === region);
+      const view = this.viewOf(region, mono);
+      const { level } = view;
+      const followed = this.watched().find((w) => w.id === region);
       if (entry.until <= this.sourceNow(mono) || !followed || (level !== null && level < mark)) {
         drop(key);
         this.logger.warn(`Scene event ${key} given up: no longer current`);
@@ -871,6 +872,17 @@ export class AvalancheApp {
       // confirmed since the start: kept until the level is known (again).
       if (level === null || !this.confirmed) {
         this.outboxNext.delete(key);
+        continue;
+      }
+      // Built again from the bulletin in force now: never sent with an older level or text.
+      const { language } = this.config;
+      const { deviceId } = followed;
+      const current = levelEvents({ deviceId, view, sent: {}, language }).find(
+        (e) => e.key === key,
+      );
+      if (!current) {
+        drop(key);
+        this.logger.warn(`Scene event ${key} given up: another bulletin is in force`);
         continue;
       }
       if (entry.tries >= EVENT_TRIES) {
@@ -884,7 +896,7 @@ export class AvalancheApp {
       entry.tries += 1;
       changed = true;
       try {
-        await this.gladys.publishSceneEvent(entry.event.key, entry.event.data);
+        await this.gladys.publishSceneEvent(current.event.key, current.event.data);
         drop(key);
         this.memory.fired[key] = this.now();
         this.eventRefused = undefined;

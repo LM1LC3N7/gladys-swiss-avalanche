@@ -385,3 +385,49 @@ test('a region without its new bulletin keeps its short waits, whatever the end 
   await world.clock.advance(5 * MINUTE);
   assert.equal(level(world), 3);
 });
+
+test('event kept while the bulletin changes: sent with the level, text and period in force', async (t) => {
+  const store = createMemoryStore();
+  const world = await build(t, { store });
+  const { gladys, clock, slf } = world;
+  const real = gladys.publishSceneEvent.bind(gladys);
+  gladys.publishSceneEvent = async () => {
+    throw new Error('down');
+  };
+  await addDevice(gladys, DAVOS);
+  const startTime = new Date(START - HOUR).toISOString();
+  const validTime = { startTime, endTime: new Date(END).toISOString() };
+  const snowpackStructure = { comment: '<p>Second edition.</p>' };
+  slf.bulletins = [bulletin([DAVOS], 'moderate', { validTime, snowpackStructure })];
+  await clock.advance(HOUR + MINUTE);
+  assert.equal(level(world), 2);
+  gladys.publishSceneEvent = real;
+  await clock.advance(HOUR);
+  assert.deepEqual(marks(world), ['2']);
+  const { data } = gladys.fake.sceneEvents[0];
+  assert.equal(data.level, 2);
+  assert.match(data.level_name, /moderate/i);
+  assert.match(data.text, /Second edition/);
+  assert.equal(data.valid_from, startTime);
+  assert.deepEqual(store.data.outbox, {});
+});
+
+test('event kept while a bulletin with another end comes in force: given up, only the new one is sent', async (t) => {
+  const store = createMemoryStore();
+  const world = await build(t, { store });
+  const { gladys, clock, slf } = world;
+  const real = gladys.publishSceneEvent.bind(gladys);
+  gladys.publishSceneEvent = async () => {
+    throw new Error('down');
+  };
+  await addDevice(gladys, DAVOS);
+  const endTime = new Date(END + 2 * HOUR).toISOString();
+  const validTime = { startTime: new Date(START - HOUR).toISOString(), endTime };
+  slf.bulletins = [bulletin([DAVOS], 'considerable', { validTime })];
+  await clock.advance(HOUR + MINUTE);
+  gladys.publishSceneEvent = real;
+  await clock.advance(HOUR);
+  assert.deepEqual(marks(world).sort(), ['2', '3']);
+  assert.ok(gladys.fake.sceneEvents.every((e) => e.data.valid_to === endTime));
+  assert.deepEqual(store.data.outbox, {});
+});

@@ -382,5 +382,17 @@
     "file": "src/app.js",
     "from": "this.memory.retries === 0 ? next : Math.min(due, next)",
     "to": "next"
+  },
+  {
+    "name": "a kept event sent with its first content",
+    "file": "src/app.js",
+    "from": "current.event.key, current.event.data",
+    "to": "entry.event.key, entry.event.data"
+  },
+  {
+    "name": "an event of another bulletin kept",
+    "file": "src/app.js",
+    "from": "      if (!current) {\n        drop(key);\n",
+    "to": "      if (!current) {\n"
   }
 ]
