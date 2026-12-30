@@ -73,3 +73,7 @@
 
 - The evolution of the danger (`dangerRatingEvolution`) once documented.
 - The snow and weather measurements of the SLF stations (another API).
+
+## Next patch
+
+Next patch: document that an event Gladys accepted but whose answer was lost may be sent twice
