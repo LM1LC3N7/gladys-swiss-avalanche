@@ -68,7 +68,7 @@
   {
     "name": "stale reading shown as current",
     "file": "src/model.js",
-    "from": "if (stale) return unknown('stale');",
+    "from": "if (doubt) return unknown(doubt);",
     "to": ""
   },
   {
@@ -86,8 +86,8 @@
   {
     "name": "ambiguous region guessed",
     "file": "src/model.js",
-    "from": "if (kept.length === 1) found",
-    "to": "if (kept.length >= 1) found"
+    "from": "if (kept.length === 1) {",
+    "to": "if (kept.length >= 1) {"
   },
   {
     "name": "text cut in the middle",
@@ -116,7 +116,7 @@
   {
     "name": "pause of /data forgotten",
     "file": "src/app.js",
-    "from": "this.pause = { due: mono + (this.memory.pause.until - now) };",
+    "from": "this.pause = { due: this.monotonic() + (this.memory.pause.until - now) };",
     "to": ""
   },
   {
@@ -152,8 +152,8 @@
   {
     "name": "cycle not moved after the end",
     "file": "src/app.js",
-    "from": "if (last !== undefined && !this.problem) due = this.afterPublication(due, mono);",
-    "to": ""
+    "from": "due = this.afterPublication(last, due, mono);",
+    "to": "due = last + this.interval();"
   },
   {
     "name": "ETag of another language",
@@ -164,26 +164,26 @@
   {
     "name": "event sent before it is saved",
     "file": "src/app.js",
-    "from": "if (!(await this.save())) {",
-    "to": "this.flushOutbox();\n      if (!(await this.save())) {"
+    "from": "      this.outboxUnsaved = false;\n      await this.save();",
+    "to": "      this.outboxUnsaved = false;"
   },
   {
-    "name": "unsaved event sent",
+    "name": "an event held back by a /data not writable",
     "file": "src/app.js",
-    "from": "        for (const p of fresh) delete this.memory.outbox[p.key];\n        return;",
-    "to": ""
+    "from": "await this.save();\n    }\n    let changed",
+    "to": "if (!(await this.save())) return;\n    }\n    let changed"
   },
   {
     "name": "ended event sent",
     "file": "src/app.js",
-    "from": "entry.until <= this.sourceNow(mono) || this.outdated(key)",
-    "to": "this.outdated(key)"
+    "from": "entry.until <= this.sourceNow(mono) || ",
+    "to": ""
   },
   {
     "name": "event of a level that fell sent",
     "file": "src/app.js",
-    "from": "entry.until <= this.sourceNow(mono) || this.outdated(key)",
-    "to": "entry.until <= this.sourceNow(mono)"
+    "from": "(level !== null && level < mark)",
+    "to": "false"
   },
   {
     "name": "event tried without end",
@@ -200,8 +200,8 @@
   {
     "name": "429 of Gladys given up",
     "file": "src/app.js",
-    "from": " && status !== 429",
-    "to": ""
+    "from": "[401, 403, 408, 429]",
+    "to": "[401, 403, 408]"
   },
   {
     "name": "refusal said for ever",
@@ -218,7 +218,7 @@
   {
     "name": "scene action from an old evaluation",
     "file": "src/app.js",
-    "from": "const view = this.viewOf(id, this.monotonic());\n    const content",
+    "from": "const view = this.viewOf(id, this.clock());\n    const content",
     "to": "const view = this.views.get(fields.device);\n    const content"
   },
   {
@@ -256,5 +256,107 @@
     "file": "src/config.js",
     "from": "Math.min(max, Math.max(min, Math.round(n)))",
     "to": "Math.round(n)"
+  },
+  {
+    "name": "401 and 403 of Gladys given up",
+    "file": "src/app.js",
+    "from": "[401, 403, 408, 429]",
+    "to": "[408, 429]"
+  },
+  {
+    "name": "a jump of the wall clock ignored",
+    "file": "src/app.js",
+    "from": "if (jump > 0) this.skipped += jump;",
+    "to": ""
+  },
+  {
+    "name": "a clock set back stops time",
+    "file": "src/app.js",
+    "from": "if (jump > 0) this.skipped += jump;",
+    "to": "this.skipped += jump;"
+  },
+  {
+    "name": "/data trusted without an answer",
+    "file": "src/app.js",
+    "from": "if (this.confirmed) return this.isStale(mono) ? 'stale' : null;",
+    "to": "if (this.confirmed || !this.isStale(mono)) return this.isStale(mono) ? 'stale' : null;"
+  },
+  {
+    "name": "a jump gets round the 5 min",
+    "file": "src/app.js",
+    "from": "Math.max(due, floor, pause)",
+    "to": "Math.max(due, pause)"
+  },
+  {
+    "name": "a write that hangs is waited for",
+    "file": "src/app.js",
+    "from": "const ok = await this.wait(this.saving, TIMINGS.saveWait, false);",
+    "to": "const ok = await this.saving;"
+  },
+  {
+    "name": "the evaluation waits for the scene events",
+    "file": "src/app.js",
+    "from": "    this.sendEvents(events);\n  }",
+    "to": "    this.sendEvents(events);\n    await this.flushOutbox();\n  }"
+  },
+  {
+    "name": "/data not writable not said",
+    "file": "src/app.js",
+    "from": "this.saveFailed ? S.storeNotSaved : null,",
+    "to": ""
+  },
+  {
+    "name": "/data not written again",
+    "file": "src/app.js",
+    "from": "(this.saveFailed ? this.save() : undefined)",
+    "to": "undefined"
+  },
+  {
+    "name": "no short wait after a failure",
+    "file": "src/app.js",
+    "from": "return Math.min(TIMINGS.retry[retries - 1] ?? pollMs, pollMs);",
+    "to": "return pollMs;"
+  },
+  {
+    "name": "a 429 or a 400 followed by the short waits",
+    "file": "src/app.js",
+    "from": "NOT_RETRIED.includes(err?.kind)",
+    "to": "false"
+  },
+  {
+    "name": "a bulletin not published yet not read again soon",
+    "file": "src/app.js",
+    "from": "!this.problem && !this.lacking()",
+    "to": "!this.problem"
+  },
+  {
+    "name": "count of the failures lost at a restart",
+    "file": "src/store.js",
+    "from": "raw.retries > 0",
+    "to": "raw.retries > 9"
+  },
+  {
+    "name": "an event sent while the level is unknown",
+    "file": "src/app.js",
+    "from": "        this.outboxNext.delete(key);\n        continue;\n      }",
+    "to": "      }"
+  },
+  {
+    "name": "part of a name not said",
+    "file": "src/model.js",
+    "from": "if (!exact.length) partial.push({ entry, ...kept[0] });",
+    "to": ""
+  },
+  {
+    "name": "a part not rated ignored",
+    "file": "src/model.js",
+    "from": "if (best && !unrated) {",
+    "to": "if (best) {"
+  },
+  {
+    "name": "two regions with one device name",
+    "file": "src/i18n.js",
+    "from": "full.length <= NAME_MAX && !(twin && name)",
+    "to": "full.length <= NAME_MAX"
   }
 ]

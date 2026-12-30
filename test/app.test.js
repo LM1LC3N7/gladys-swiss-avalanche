@@ -235,17 +235,18 @@ test('the four languages: the URL, the headings, the names; a language is read a
   assert.match(gladys.fake.lastState(F('bulletin')), /^Danger level 3/);
 });
 
-test('a restart shows the bulletin of /data while in force, without a request before the interval', async (t) => {
+test('a restart shows the bulletin of /data while in force, confirmed 5 min after the last attempt', async (t) => {
   const store = createMemoryStore();
   const first = await build(t, { store, devices: [DAVOS] });
   await first.app.stop();
   assert.deepEqual(Object.keys(store.data.reading.bulletins).sort(), [DAVOS, BERNINA].sort());
   const added = first.gladys.fake.devices;
-  const second = await build(t, { store, added, start: START + 10 * MINUTE });
+  const second = await build(t, { store, added, start: START + 2 * MINUTE });
   assert.equal(second.gladys.fake.lastState(F('level')), 3);
   assert.equal(second.gladys.fake.discoveredDevices.length, 2, 'names known from /data');
+  await second.clock.advance(2 * MINUTE + 45 * SECOND);
   assert.equal(second.slf.requests.length, 0);
-  await second.clock.advance(51 * MINUTE);
+  await second.clock.advance(HOUR);
   assert.equal(second.slf.requests.length, 1);
   assert.ok(second.slf.requests[0].headers['If-None-Match']);
   assert.equal(second.slf.requests[0].status, 304);

@@ -103,18 +103,20 @@ export function shortText(value, max) {
 
 /**
  * The level of the bulletin: the HIGHEST of its ratings (elevations, parts of
- * the day). One value this version does not know -> no level at all: it might
- * be the highest.
+ * the day). One value this version does not know, or one part not rated -> no
+ * level at all: it might be the highest.
  */
 export function readLevel(ratings) {
   const all = list(ratings);
   if (!all.length) return { level: null, subdivision: null, reason: 'not_rated' };
   let best = null;
   let noSnow = false;
+  let unrated = false;
   for (const rating of all) {
     const value = rating?.mainValue;
     if (value === 'no_snow') noSnow = true;
-    else if (value !== 'no_rating') {
+    else if (value === 'no_rating') unrated = true;
+    else {
       const level = Object.hasOwn(LEVELS, value) ? LEVELS[value] : null;
       if (level === null) return { level: null, subdivision: null, reason: 'unreadable' };
       const mark = rating.customData?.CH?.subdivision;
@@ -123,8 +125,10 @@ export function readLevel(ratings) {
       if (!best || rank > best.rank) best = { level, subdivision, rank };
     }
   }
-  if (best) return { level: best.level, subdivision: best.subdivision, reason: null };
-  return { level: null, subdivision: null, reason: noSnow ? 'no_snow' : 'not_rated' };
+  if (best && !unrated) {
+    return { level: best.level, subdivision: best.subdivision, reason: null };
+  }
+  return { level: null, subdivision: null, reason: noSnow && !best ? 'no_snow' : 'not_rated' };
 }
 
 // ---- The text -----------------------------------------------------------------------
@@ -323,13 +327,14 @@ const newest = (a, b) =>
  * { id, name, level, subdivision, reason, bulletin, readAt }. `bulletin` is
  * set only when it is in force: an old text is never shown as current.
  * `reading`: null, or { bulletins, unreadable, lost, empty, complete, covered, at }.
+ * `doubt`: why the reading itself cannot be trusted ('stale', 'unconfirmed'), or null.
  */
-export function viewRegion({ id, name = '', reading, now, stale = false }) {
+export function viewRegion({ id, name = '', reading, now, doubt = null }) {
   const base = { id, name, level: null, subdivision: null, bulletin: null, readAt: null };
   const unknown = (reason) => ({ ...base, readAt: reading?.at ?? null, reason });
   if (!reading) return unknown('not_read');
   if (!reading.complete && !reading.covered.has(id)) return unknown('not_read');
-  if (stale) return unknown('stale');
+  if (doubt) return unknown(doubt);
   // Part of the bulletins of this region could not be read: it might be the current one.
   if (reading.unreadable.has(id)) return unknown('unreadable');
   const all = reading.bulletins.get(id) ?? [];
@@ -379,13 +384,15 @@ export function searchRegions(regions, text) {
 }
 
 /**
- * The typed entries -> { found: [id], unknown: [entry], ambiguous: [{ entry, ids }], waiting }.
+ * The typed entries -> { found: [id], unknown: [entry], ambiguous: [{ entry, matches }],
+ * partial: [{ entry, id, name }] (one region only, but not its exact name), waiting }.
  * A code is accepted as is while the list of the regions is not known.
  */
 export function resolveRegions(entries, regions) {
   const found = new Set();
   const unknown = [];
   const ambiguous = [];
+  const partial = [];
   let waiting = 0;
   for (const entry of entries) {
     const id = entry.toUpperCase();
@@ -401,9 +408,11 @@ export function resolveRegions(entries, regions) {
     const matches = searchRegions(regions, entry);
     const exact = matches.filter(({ name }) => normalizeName(name) === normalizeName(entry));
     const kept = exact.length ? exact : matches;
-    if (kept.length === 1) found.add(kept[0].id);
-    else if (kept.length) ambiguous.push({ entry, matches: kept });
+    if (kept.length === 1) {
+      found.add(kept[0].id);
+      if (!exact.length) partial.push({ entry, ...kept[0] });
+    } else if (kept.length) ambiguous.push({ entry, matches: kept });
     else unknown.push(entry);
   }
-  return { found: [...found], unknown, ambiguous, waiting };
+  return { found: [...found], unknown, ambiguous, partial, waiting };
 }

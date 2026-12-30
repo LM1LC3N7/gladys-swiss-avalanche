@@ -53,7 +53,9 @@ test/helpers/     a fake SLF (synthetic bulletins), virtual and real clocks
 ## Rules that must not regress
 
 - **Safety information**: expired, absent, unreadable, not rated or not confirmed
-  for max(3 h, 3 intervals) = level -1 with its reason, and the old text is gone.
+  for max(3 h, 3 intervals), or not within 6 min of a restart = level -1 with its
+  reason, and the old text is gone. The evaluation has its own timer and never
+  waits for a reading, a write to /data or a scene event.
   Never 0, never "no danger". An HTML page, torn JSON, an answer without a
   `bulletins` list or with nothing readable in it are errors, not "no bulletin".
 - **A bulletin is never cut in the middle**: `joinParts` leaves out whole parts and
@@ -61,15 +63,21 @@ test/helpers/     a fake SLF (synthetic bulletins), virtual and real clocks
 - **Attribution** "WSL Institute for Snow and Avalanche Research SLF, www.slf.ch,
   CC BY 4.0" + "laid out again" in every bulletin text, the widget, the
   configuration screen, the docs, README and THIRD_PARTY_NOTICES.md. No logo.
-- **Pace**: one request per interval and language, whatever the trigger (button,
-  save, device, reconnection, restart): the attempt is saved in /data before the
-  request. 429/5xx pause every language (Retry-After, 1 min doubled, 6 h max),
-  kept in /data. A cycle is moved later, never sooner.
-- **Clocks**: in force = clock of the SLF (`Date` header + monotonic clock); pace,
-  pauses and staleness = monotonic clock. No `Date.now` in a guard.
-- **Scene events** go to the outbox of /data first, are sent only once it is saved,
-  marked sent only after Gladys took them; 408, 429, 5xx and network errors are
-  tried again (50 tries), other 4xx given up and said until an event passes.
+- **Pace**: one request at a time, one per interval and language, whatever the
+  trigger (button, save, device, reconnection). Sooner only after a failure or an
+  expired bulletin (5, 15, 30 min) and to confirm /data after a restart, never
+  within 5 min of the last attempt. The attempt and the count of failures are saved
+  in /data before the request. 429/5xx pause every language (Retry-After, 1 min
+  doubled, 6 h max), kept in /data, and always win.
+- **Clocks**: in force = clock of the SLF (`Date` header + `clock()`); staleness and
+  pace = `clock()`: the monotonic clock plus the jumps ahead of the wall clock.
+  Pauses and the 5 min floor = bare monotonic clock. No `Date.now` in a guard.
+- **Scene events** go to the outbox of /data first, and are sent even when it cannot
+  be written (said in the status, never repeated by the same process); marked sent
+  only after Gladys took them; 401, 403, 408, 429, 5xx and network errors are tried
+  again (50 tries), other 4xx given up and said until an event passes. An unknown
+  level sends nothing: they wait.
+- **/data writes** are bounded (5 s), one at a time, tried again every minute.
 - **/data** unreadable (EACCES, EIO, EISDIR, > 1 MB) is not empty: nothing is read
   nor written, tried again every 10 s; a torn file is moved to `.bad`.
 - `getConfig()` failing (start and `connected`) is tried again without end.

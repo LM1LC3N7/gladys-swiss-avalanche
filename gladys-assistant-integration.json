@@ -216,8 +216,8 @@
         "fr": "Niveau de danger d'avalanche atteint"
       },
       "description": {
-        "en": "The danger level in force reaches the chosen level for the region. Fires once per bulletin period and level (a rise to a higher level fires that one). Not a safety system.",
-        "fr": "Le niveau de danger en vigueur atteint le niveau choisi pour la région. Se déclenche une fois par période de bulletin et par niveau (une hausse déclenche le niveau plus haut). Pas un système de sécurité."
+        "en": "The danger level in force reaches the chosen level for the region. Fires once per bulletin period and level (a rise to a higher level fires that one). A rise during the day that only the text of the bulletin announces does not fire it. Not a safety system.",
+        "fr": "Le niveau de danger en vigueur atteint le niveau choisi pour la région. Se déclenche une fois par période de bulletin et par niveau (une hausse déclenche le niveau plus haut). Une hausse en cours de journée annoncée seulement dans le texte du bulletin ne le déclenche pas. Pas un système de sécurité."
       },
       "fields": [
         {

@@ -1,9 +1,9 @@
 // -----------------------------------------------------------------------------
 // What /data keeps across restarts (/data/swiss-avalanche.json, mode 0600):
-// the pause after a 429 or a 5xx; when each language was last asked (a restart
-// never reads sooner); the names of the regions; the last bulletin of the
-// regions followed or offered, with the time it was read (shown only while it
-// is in force); the scene events still to send (outbox) and those already sent.
+// the pause after a 429 or a 5xx; when each language was last asked and how
+// many reads failed in a row (a restart does not get round them); the names of
+// the regions; the last bulletin of the regions followed or offered, with the
+// time it was read (shown only while it is in force); the scene events still to send (outbox) and those already sent.
 // No secret: the API is open. Written through a temporary file (fsync), a
 // rename and an fsync of the directory, one save after the other. A missing file is empty;
 // a file that cannot be read (EACCES, EIO, EISDIR, too large) is NOT empty:
@@ -105,7 +105,7 @@ export class FileStore {
   }
 }
 
-/** The same in memory (tests): `fail`, `hang` and `unreadable` simulate a bad volume. */
+/** The same in memory (tests): `unreadable`, `hang`, `failSave`, `hangSave` simulate a bad volume. */
 export function createMemoryStore(initial = {}) {
   const store = {
     data: structuredClone(initial),
@@ -114,6 +114,7 @@ export function createMemoryStore(initial = {}) {
     unreadable: false,
     hang: false,
     failSave: false,
+    hangSave: false,
     async load() {
       store.loads += 1;
       if (store.hang) return new Promise(() => {});
@@ -121,9 +122,11 @@ export function createMemoryStore(initial = {}) {
       return structuredClone(store.data);
     },
     async save(next) {
+      if (store.hangSave) return new Promise(() => {});
       if (store.failSave) throw new Error('EROFS');
       store.saves += 1;
       store.data = structuredClone(next);
+      return undefined;
     },
     flush: async () => {},
   };
@@ -254,6 +257,11 @@ export function normalizeMemory(raw, now) {
           }
         : null,
     attempts: {},
+    // Reads in a row without a current bulletin; past the last wait: every interval.
+    retries:
+      Number.isInteger(raw?.retries) && raw.retries > 0
+        ? Math.min(raw.retries, TIMINGS.retry.length + 1)
+        : 0,
     regions: new Map(),
     reading: readingOf(raw?.reading, now),
     outbox: {},

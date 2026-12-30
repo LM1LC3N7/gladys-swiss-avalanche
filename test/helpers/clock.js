@@ -41,7 +41,9 @@ export function testClock({ start = Date.UTC(2026, 0, 1), step = 0.001 } = {}) {
      * setup); `advance` never moves the time while it is false (bounded).
      */
     idle: undefined,
-    now: () => start + read(),
+    /** The wall clock alone, set ahead or back: a sleep of the machine, a clock set right. */
+    wallShift: 0,
+    now: () => start + clock.wallShift + read(),
     monotonic: () => read(),
     get elapsed() {
       return t;

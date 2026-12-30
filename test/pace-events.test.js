@@ -180,20 +180,27 @@ test('event: saved before it is sent; a failure is tried again and never sent tw
   await addDevice(gladys, DAVOS);
   assert.deepEqual(marks(gladys), ['3']);
   assert.ok(!Object.keys(store.data.fired).some((k) => k.endsWith('|2')), 'not marked sent');
-  await clock.advance(61 * SECOND);
+  await clock.advance(63 * SECOND);
   assert.deepEqual(marks(gladys), ['3', '2']);
   assert.deepEqual(store.data.outbox, {});
   await clock.advance(3 * HOUR);
   assert.equal(calls, 3);
 });
 
-test('event: not saved, not sent; sent once /data takes it', async (t) => {
+test('event: /data not writable: sent all the same, once, and said until it is written', async (t) => {
   const store = createMemoryStore();
   const { gladys, clock } = await build(t, { store });
   store.failSave = true;
   await addDevice(gladys, DAVOS);
-  assert.deepEqual(marks(gladys), []);
+  assert.deepEqual(marks(gladys), ['2', '3']);
+  assert.match(status(gladys), /\(\/data\) cannot be written/);
+  await clock.advance(HOUR);
+  assert.deepEqual(marks(gladys), ['2', '3'], 'not in a loop');
+  assert.match(status(gladys), /cannot be written/);
   store.failSave = false;
+  await clock.advance(MINUTE + 5 * SECOND);
+  assert.doesNotMatch(status(gladys), /cannot be written/);
+  assert.equal(Object.keys(store.data.fired).length, 2, 'the next process knows');
   await clock.advance(HOUR);
   assert.deepEqual(marks(gladys), ['2', '3']);
 });

@@ -38,7 +38,7 @@ const T = {
     snowpackStructure: 'Snowpack',
     avalancheActivity: 'Avalanche activity',
     travelAdvisory: 'Travel advisory',
-    tendency: 'Tendency',
+    tendency: 'Tendency (after this period)',
     weatherReview: 'Weather review',
     weatherForecast: 'Weather forecast',
     problems: {
@@ -67,9 +67,10 @@ const T = {
       none: 'no bulletin in force (usual outside winter)',
       absent: 'no bulletin in force for this region',
       unreadable: 'the bulletin of this region could not be read',
-      not_rated: 'the SLF gives no danger level',
+      not_rated: 'the SLF gives no danger level, or not for the whole region or period',
       no_snow: 'the SLF reports no snow, without a danger level',
       stale: 'the SLF has not been reachable for hours',
+      unconfirmed: 'the bulletin kept before the restart is not confirmed by the SLF yet',
       not_read: 'the bulletin has not been read yet',
     },
   },
@@ -106,7 +107,7 @@ const T = {
     snowpackStructure: 'Manteau neigeux',
     avalancheActivity: 'Activité avalancheuse',
     travelAdvisory: 'Conseils de déplacement',
-    tendency: 'Tendance',
+    tendency: 'Tendance (après cette période)',
     weatherReview: 'Rétrospective météo',
     weatherForecast: 'Prévisions météo',
     problems: {
@@ -135,9 +136,11 @@ const T = {
       none: 'aucun bulletin en vigueur (habituel hors hiver)',
       absent: 'aucun bulletin en vigueur pour cette région',
       unreadable: "le bulletin de cette région n'a pas pu être lu",
-      not_rated: 'le SLF ne donne pas de niveau de danger',
+      not_rated:
+        'le SLF ne donne pas de niveau de danger, ou pas pour toute la région ou la période',
       no_snow: "le SLF signale l'absence de neige, sans niveau de danger",
       stale: 'le SLF est injoignable depuis des heures',
+      unconfirmed: "le bulletin gardé avant le redémarrage n'est pas encore confirmé par le SLF",
       not_read: "le bulletin n'a pas encore été lu",
     },
   },
@@ -172,7 +175,7 @@ const T = {
     snowpackStructure: 'Schneedecke',
     avalancheActivity: 'Lawinenaktivität',
     travelAdvisory: 'Verhaltenshinweise',
-    tendency: 'Tendenz',
+    tendency: 'Tendenz (nach diesem Zeitraum)',
     weatherReview: 'Wetterrückblick',
     weatherForecast: 'Wetterprognose',
     problems: {
@@ -201,9 +204,11 @@ const T = {
       none: 'kein gültiges Bulletin (ausserhalb des Winters üblich)',
       absent: 'kein gültiges Bulletin für diese Region',
       unreadable: 'das Bulletin dieser Region war nicht lesbar',
-      not_rated: 'das SLF gibt keine Gefahrenstufe an',
+      not_rated:
+        'das SLF gibt keine Gefahrenstufe an, oder nicht für die ganze Region oder den ganzen Zeitraum',
       no_snow: 'das SLF meldet keinen Schnee, ohne Gefahrenstufe',
       stale: 'das SLF ist seit Stunden nicht erreichbar',
+      unconfirmed: 'das vor dem Neustart gespeicherte Bulletin ist vom SLF noch nicht bestätigt',
       not_read: 'das Bulletin wurde noch nicht gelesen',
     },
   },
@@ -238,7 +243,7 @@ const T = {
     snowpackStructure: 'Manto nevoso',
     avalancheActivity: 'Attività valanghiva',
     travelAdvisory: 'Consigli di comportamento',
-    tendency: 'Tendenza',
+    tendency: 'Tendenza (dopo questo periodo)',
     weatherReview: 'Retrospettiva meteo',
     weatherForecast: 'Previsioni meteo',
     problems: {
@@ -268,9 +273,11 @@ const T = {
       none: "nessun bollettino in vigore (normale fuori dall'inverno)",
       absent: 'nessun bollettino in vigore per questa regione',
       unreadable: 'il bollettino di questa regione non è leggibile',
-      not_rated: "l'SLF non indica alcun grado di pericolo",
+      not_rated:
+        "l'SLF non indica alcun grado di pericolo, o non per tutta la regione o tutto il periodo",
       no_snow: "l'SLF segnala assenza di neve, senza grado di pericolo",
       stale: "l'SLF non è raggiungibile da ore",
+      unconfirmed: "il bollettino salvato prima del riavvio non è ancora confermato dall'SLF",
       not_read: 'il bollettino non è ancora stato letto',
     },
   },
@@ -278,9 +285,20 @@ const T = {
 
 export const textsOf = (language) => T[language] ?? T.en;
 
-/** The name of a device: 30 characters at most, the region cut when needed. */
-export const deviceName = (language, region) =>
-  `${textsOf(language).device}${region}`.slice(0, 30).trim();
+const NAME_MAX = 30;
+
+/**
+ * The name of a device: 30 characters at most. A region whose name does not
+ * fit, or whose name another region has too (`twin`), keeps its code: two
+ * regions never get the same device name.
+ */
+export function deviceName(language, { id, name }, twin = false) {
+  const full = `${textsOf(language).device}${name || id}`;
+  if (full.length <= NAME_MAX && !(twin && name)) return full;
+  const coded = `${name} ${id}`;
+  if (coded.length <= NAME_MAX) return coded;
+  return `${name.slice(0, NAME_MAX - id.length - 2).trimEnd()}… ${id}`;
+}
 
 const SUBDIVISION = { minus: '-', neutral: '=', plus: '+' };
 
@@ -437,6 +455,14 @@ export const S = {
     en: 'The bulletin has not been read yet.',
     fr: "Le bulletin n'a pas encore été lu.",
   },
+  unconfirmed: {
+    en: 'The bulletin kept before the restart is not confirmed by the SLF yet: the levels are unknown.',
+    fr: "Le bulletin gardé avant le redémarrage n'est pas encore confirmé par le SLF : les niveaux sont inconnus.",
+  },
+  storeNotSaved: {
+    en: 'The memory of the integration (/data) cannot be written: the levels and the scene events go on, but a restart may send a scene event again. Tried again every minute.',
+    fr: "La mémoire de l'intégration (/data) ne peut pas être écrite : les niveaux et les événements de scène continuent, mais un redémarrage peut renvoyer un événement de scène. Nouvel essai chaque minute.",
+  },
   ok: (n, at) => ({
     en: `Bulletin read ${formatZurich(at)} (Swiss time), ${n} region(s) followed.`,
     fr: `Bulletin lu ${formatZurich(at)} (heure suisse), ${n} région(s) suivie(s).`,
@@ -472,6 +498,10 @@ export const S = {
   ambiguous: (entry, matches) => ({
     en: `"${entry}" matches several regions: ${names(matches)}. Type the code.`,
     fr: `« ${entry} » correspond à plusieurs régions : ${names(matches)}. Saisissez le code.`,
+  }),
+  partial: ({ entry, id, name }) => ({
+    en: `"${entry}" was read as ${regionLabel({ id, name })}.`,
+    fr: `« ${entry} » a été compris comme ${regionLabel({ id, name })}.`,
   }),
   waiting: (n) => ({
     en: `${n} name(s) not checked yet: the list of the regions comes with the first bulletin (outside winter there may be none; a code works at once).`,

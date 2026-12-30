@@ -8,7 +8,10 @@ Swiss warning regions you choose. Open data: no account, no key.
 > **This is not a safety system.** For any decision in the mountains, use the
 > [official bulletin](https://www.slf.ch/en/avalanche-bulletin-and-snow-situation/)
 > and your own assessment on site. A reading may be late, a message may not
-> arrive, and a danger level is an estimate for a whole region.
+> arrive, and a danger level is an estimate for a whole region. If the
+> integration is stopped or crashes, **Gladys keeps showing the last level it
+> received**, even after the end of the bulletin: check the validity written in
+> the text.
 >
 > This integration is not affiliated with, nor endorsed by, the SLF or the WSL.
 > Their names are used only to say where the data comes from. No logo is used.
@@ -28,8 +31,14 @@ One device per warning region, with:
 | Avalanche bulletin         | the whole bulletin in force (text)                                                          |
 
 When a bulletin gives several levels (above and below an elevation, earlier and
-later in the period), the level is the **highest** one, and the text lists them
-all.
+later in the period), the level is the **highest one given as a level**, and the
+text lists them all. If one of them is missing ("no rating"), the level is
+unknown.
+
+**The level is often the one of the morning.** When the danger rises during the
+day (wet snow in spring), the SLF usually says so only in the text of the
+bulletin. The level and the trigger do not see that rise, and the integration
+does not guess it: read the text.
 
 ### -1 is not "no danger"
 
@@ -40,10 +49,22 @@ says why, when:
 - the region has no bulletin in force, or the bulletin could not be read;
 - the SLF gives no level for the region ("no rating", "no snow");
 - the bulletin could not be confirmed with the SLF for 3 hours (or 3 reading
-  intervals if longer), even if its period has not ended.
+  intervals if longer), even if its period has not ended;
+- the integration has restarted and the SLF has not answered within 6 minutes.
 
-**In a scene, test -1 first**: "level below 3" is true for -1. For "the danger
-is low or moderate", use "level at least 1 **and** below 3".
+**In a scene, "level below 3" is true for -1.** For "the danger is low or
+moderate", use one of these:
+
+- one **Condition on variables** box with two conditions: level equal to 1
+  **+ OR** level equal to 2 (inside a box, the conditions are combined with an OR);
+- two **Condition on variables** boxes, one **after** the other: level greater
+  than or equal to 1, then level less than 3 (each box stops the scene, so both
+  are needed). Do not put these two in the same box: that OR is always true.
+
+The level is -1 for a few minutes almost every day around 17:00, between two
+bulletins. In a scene started by the level itself ("equal to -1", "less than
+3"), tick **Execute only when threshold is passed** and set **Run the scene after
+the condition has been valid for** to 30 minutes or more.
 
 Outside winter the SLF usually publishes no bulletin: the level is -1, the
 name says "no bulletin in force (usual outside winter)" and the integration
@@ -79,10 +100,12 @@ site of the SLF.
 2. In **Warning regions**, type names or codes separated by commas, 10 at most:
    `Davos, CH-7112`. The **Search a region** button gives the names and codes.
    A name that fits several regions is not guessed: the status asks for the
-   code.
+   code. Part of a name that fits one region only is accepted, and the status
+   says which region it is.
 3. Choose the language (English, French, German, Italian) and the interval (60
    minutes by default, 30 to 120), and save.
-4. Open the **Discovery** tab and add the devices.
+4. Open the **Discovery** tab and add the devices. A region whose name is too long
+   for Gladys (30 characters), or shared by two regions, is shown with its code.
 
 The SLF writes in German first: around 17:00 the other languages may come up to
 an hour later. A bulletin that is not in the chosen language is shown with a
@@ -98,14 +121,16 @@ when a reading is due.
   at 4, the triggers for 2, 3 and 4 fire. The morning update of the same period
   does not fire a level again; a rise fires the new levels. The next bulletin
   (every evening) fires again. It fires too for a bulletin already in force
-  when the device is added. Variables: region, level, level name, title, text
+  when the device is added. It does not see a rise that only the text announces
+  (see "What you get"). Variables: region, level, level name, title, text
   (1000 characters, whole parts), validity, link.
 - Gladys cannot take the event: it is kept and tried again (1 minute, doubled
   up to 30 minutes, 50 tries at most) until the bulletin ends or the level
-  falls. An event Gladys refuses (HTTP 400, 404) is not sent again, and the
+  falls; while the level is unknown, it waits. An event Gladys refuses (HTTP 400, 404) is not sent again, and the
   status says so.
 - An unknown level fires nothing. To be warned of it, make a scene on the
-  "Danger level" feature equal to -1.
+  "Danger level" feature equal to -1, with the two settings given in "-1 is not
+  'no danger'"; without them it runs almost every day around 17:00.
 - Action **Avalanche bulletin**: the level and the bulletin in force of a
   region, from the last reading (no request), for a message. Outputs: region,
   level, level name, text, valid from, valid until, link.
@@ -114,24 +139,34 @@ when a reading is due.
 
 The **Avalanche bulletin** widget shows the level of a region, its validity and
 one card per part of the bulletin (8 at most: the others are said, with the
-link).
+link). Gladys has fewer colors than the scale has levels: 2 and 3 have the same
+color, 4 and 5 too. Read the number and the word, not the color.
 
 ## Pace and limits
 
 - One request reads the whole country (about 80 KB compressed), once per
-  interval, whatever you do: test, search, saved configuration, new device,
-  restart. Only a language not read yet is read at once. An unchanged bulletin
-  is not downloaded again.
+  interval, whatever you do: test, search, saved configuration, new device. Only
+  a language not read yet is read at once. An unchanged bulletin is not
+  downloaded again.
+- After a failed reading, or when the new bulletin is not published yet, the
+  next readings come after 5, 15 and 30 minutes, then at every interval. A
+  restart does not start this count again.
+- After a restart, the bulletin kept in `/data` is shown and confirmed with the
+  SLF, never less than 5 minutes after the last reading. Without an answer within
+  6 minutes, the level becomes unknown.
 - A reading due shortly before the end of a bulletin is moved after it (1 to 4
   minutes, drawn at random so that every home does not ask together). So the
   level may be unknown for a few minutes around 17:00.
 - When the SLF asks to slow down (429) or is down (5xx), the readings pause: its
   `Retry-After`, or 1 minute doubled at each failure, 6 hours at most. The pause
-  is kept across a restart.
+  comes before the waits above and is kept across a restart.
 - An unexpected answer (error page, broken or empty file) is an error, said in
   the status, not an empty bulletin.
 - When `/data` cannot be read, nothing is read nor sent and the status says so;
   it is tried again every 10 seconds.
+- When `/data` cannot be written, the levels and the scene events go on and the
+  status says so; it is tried again every minute. After a restart, a scene event
+  may then be sent a second time.
 
 ## Data and licence
 

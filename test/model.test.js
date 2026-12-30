@@ -41,6 +41,7 @@ test('the level: the highest rating; an unknown value or none is no level', () =
   assert.deepEqual(of({}), [null, 'unreadable']);
   assert.deepEqual(of(null), [null, 'unreadable']);
   assert.deepEqual(of(rating('no_rating')), [null, 'not_rated']);
+  assert.deepEqual(of(rating('low'), rating('no_rating')), [null, 'not_rated']);
   assert.deepEqual(of(rating('no_snow')), [null, 'no_snow']);
   assert.deepEqual(of(rating('no_snow'), rating('low')), [1, null]);
   assert.deepEqual(of(), [null, 'not_rated']);
@@ -80,7 +81,7 @@ test('every way of not knowing has its reason', () => {
   const ok = reading([bulletin([ID], 'low')]);
   assert.equal(view(null).reason, 'not_read');
   assert.equal(view({ ...ok, complete: false }).reason, 'not_read', 'not covered by /data');
-  assert.equal(view(ok, START, { stale: true }).reason, 'stale');
+  assert.equal(view(ok, START, { doubt: 'stale' }).reason, 'stale');
   assert.equal(view(reading([])).reason, 'none');
   assert.equal(view(reading([bulletin(['CH-1'])])).reason, 'absent');
   assert.equal(view(reading([bulletin(['CH-1']), { regions: 7 }])).reason, 'unreadable');
@@ -143,6 +144,7 @@ test('regions: by code, exact name, part of a name, without accents; ambiguous i
     r.ambiguous.map((a) => [a.entry, a.matches.length]),
     [['val', 3]],
   );
+  assert.deepEqual(r.partial, [{ entry: 'mustair', id: 'CH-2', name: 'Val Müstair' }]);
   const blind = resolveRegions(['CH-9', 'Davos'], new Map());
   assert.deepEqual([blind.found, blind.waiting], [['CH-9'], 1]);
   assert.deepEqual(

@@ -20,3 +20,5 @@ the notes of the version's GitHub Release.
 - The buttons "Test" and "Search a region".
 - An expired, missing, unreadable or unconfirmed bulletin gives an unknown level
   with its reason, and its old text is not shown.
+- A failed reading, or a bulletin not published yet, is read again after 5, 15 and
+  30 minutes, then at every interval.

@@ -38,11 +38,11 @@ const text = (deviceId, key, name) => ({
   max: 0,
 });
 
-export function buildDevice(gladys, { id, name }, language) {
+export function buildDevice(gladys, { id, name, twin = false }, language) {
   const deviceId = ids.device(gladys, id);
   const t = textsOf(language);
   return {
-    name: deviceName(language, name || id),
+    name: deviceName(language, { id, name }, twin),
     external_id: deviceId,
     features: [
       {

@@ -58,11 +58,25 @@ export const TIMINGS = {
   /** /data unreadable: read again after this long; the wait for it, at most. */
   storeRetry: 10 * SECOND,
   stopSave: 2 * SECOND,
+  /** A save not done after this long counts as failed (it goes on behind). */
+  saveWait: 5 * SECOND,
   /** getConfig() failing: tried again after these waits (the last one repeats). */
   configRetry: [5 * SECOND, 10 * SECOND, 30 * SECOND, 60 * SECOND, 5 * MINUTE],
   /** A pause after a 429 or a 5xx: from the first, doubled, bounded. */
   pauseMin: MINUTE,
   pauseMax: 6 * HOUR,
+  /**
+   * After a failed read, or an answer with no current bulletin for a region
+   * followed: read again after these waits, then every interval.
+   */
+  retry: [5 * MINUTE, 15 * MINUTE, 30 * MINUTE],
+  /**
+   * After a restart, the bulletin of /data is shown this long at most without
+   * an answer of the SLF: a little more than the first wait above.
+   */
+  unconfirmedMax: 6 * MINUTE,
+  /** The wall clock ahead of the monotonic one by more than this: time passed (sleep, clock set). */
+  clockJump: 5 * SECOND,
   /** States re-sent unchanged after this long. */
   stateHeartbeat: 60 * MINUTE,
   flushInterval: 1 * SECOND,
@@ -82,7 +96,8 @@ export const TIMINGS = {
    */
   publishDelayMin: 1 * MINUTE,
   publishDelayMax: 4 * MINUTE,
-  /** The next evaluation is never set sooner than this. */
+  /** What is shown is evaluated again this often at least, and never sooner than `evalGap`. */
+  evalMax: 1 * MINUTE,
   evalGap: 1 * SECOND,
 };
 

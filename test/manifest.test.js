@@ -19,6 +19,7 @@ import {
   VERSION,
   WIDGETS,
 } from '../src/constants.js';
+import { deviceName, textsOf } from '../src/i18n.js';
 import { buildDevice } from '../src/devices.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -229,4 +230,29 @@ test('the devices: names of 30 characters at most, read only, no switch; accepte
     }
   }
   await gladys.publishDiscoveredDevices(devices.slice(0, 3));
+});
+
+test('two regions never get the same device name, however long or alike', () => {
+  const long = 'Vallée synthétique très longue';
+  const regions = [
+    ['CH-1001', `${long} nord`],
+    ['CH-1002', `${long} sud`],
+    ['CH-1003', 'Côté nord de la vallée'],
+    ['CH-1004', 'Côté nord de la vallée'],
+    ['CH-1005', 'Alpe'],
+    ['CH-1006', 'Alpe'],
+    ['CH-1007', ''],
+    ['CH-1008', ''],
+  ];
+  for (const language of LANGUAGES) {
+    const names = regions.map(([id, name]) => {
+      const twin = regions.some(([other, n]) => other !== id && n === name);
+      return deviceName(language, { id, name }, twin);
+    });
+    assert.equal(new Set(names).size, names.length, names.join(' / '));
+    for (const name of names) assert.ok(name.length <= 30, name);
+    assert.match(deviceName(language, { id: 'CH-1001', name: long }), /CH-1001$/);
+  }
+  const title = { en: /after this/, fr: /après cette/, de: /nach diesem/, it: /dopo questo/ };
+  for (const language of LANGUAGES) assert.match(textsOf(language).tendency, title[language]);
 });

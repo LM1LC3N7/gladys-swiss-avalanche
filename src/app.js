@@ -4,23 +4,36 @@
 //
 // Reading: one request holds the bulletin of the whole country. One per
 // interval (60 min by default, 30 min at least), and only when a region is
-// typed or followed, or a button needs it. The time of the attempt is kept per
-// language and saved to /data before the request: a restart, a reconnection, a
-// saved configuration or a button never reads sooner. A cycle is moved LATER,
-// by less than an interval, to fall just after the end of the bulletin or its
-// announced update. The ETag is sent back: an unchanged bulletin costs a 304.
-// A 429 or a 5xx pauses the readings (Retry-After, else 1 min doubled up to
-// 6 h), kept in /data.
+// typed or followed, or a button needs it; the cycle is moved to just after the
+// end of the bulletin or its announced update. Sooner in two cases only, never
+// within 5 min of the last attempt: after a failed read, or a region left with
+// an expired bulletin (5, 15, 30 min later, then every interval); after a
+// restart, to confirm the bulletin of /data. The attempt and the count of the
+// failures are saved to /data before the request: a restart, a reconnection, a
+// saved configuration or a button never gets round them. The ETag is sent back:
+// an unchanged bulletin costs a 304. A 429 or a 5xx pauses the readings
+// (Retry-After, else 1 min doubled up to 6 h), kept in /data.
 //
 // What is in force is decided on the clock of the SLF (its `Date` header, moved
-// on by the monotonic clock), at each cycle and at each start or end of a
-// bulletin. Expired, absent, unreadable, or not confirmed for max(3 h,
-// 3 intervals): the level is unknown (-1) and the old text is not shown.
+// on by the time elapsed: the monotonic clock, plus any jump ahead of the wall
+// clock, since the first one stops while the machine sleeps). It is evaluated
+// at each start or end of a bulletin and every minute, on a timer of its own: a
+// reading, a save or Gladys that hangs never holds it. Expired, absent,
+// unreadable, not confirmed for max(3 h, 3 intervals), or not within 6 min of a
+// restart: the level is unknown (-1) and the old text is not shown.
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
 import { DEFAULTS, normalizeConfig } from './config.js';
-import { LANGUAGES, LIMITS, TIMINGS, USER_AGENT, WIDGETS, bulletinUrl } from './constants.js';
+import {
+  LANGUAGES,
+  LIMITS,
+  SECOND,
+  TIMINGS,
+  USER_AGENT,
+  WIDGETS,
+  bulletinUrl,
+} from './constants.js';
 import { FEATURES, buildDevice, ids, regionOf } from './devices.js';
 import {
   SlfError,
@@ -31,27 +44,27 @@ import {
   statusError,
 } from './http.js';
 import { S, both, bulletinParts, errorText, joinParts, levelName, levelState } from './i18n.js';
-import { nextChange, parseAnswer, resolveRegions, searchRegions, viewRegion } from './model.js';
+import {
+  nextChange,
+  normalizeName,
+  parseAnswer,
+  resolveRegions,
+  searchRegions,
+  viewRegion,
+} from './model.js';
 import { StatePublisher } from './publisher.js';
 import { FileStore, normalizeMemory, readingToSave } from './store.js';
 import { levelEvents, parseKey, pruneFired } from './triggers.js';
 import { bulletinWidget } from './widget.js';
 
-/** Resolves with `promise`, or with `fallback` after `ms` (the timer cleared either way). */
-function within(promise, ms, timers, fallback) {
-  let timer;
-  return Promise.race([
-    Promise.resolve(promise).finally(() => timers.clearTimeout(timer)),
-    new Promise((resolve) => {
-      timer = timers.setTimeout(() => resolve(fallback), ms);
-    }),
-  ]);
-}
-
 /** The memory written to /data: under 1 MB always (the cached bulletin goes first). */
 const SAVE_BUDGET = 900 * 1024;
 /** A scene event is tried this many times at most (and never after its period). */
 const EVENT_TRIES = 50;
+/** Failures that another try a few minutes later would not change. */
+const NOT_RETRIED = ['rate_limited', 'http', 'size'];
+/** Answers of Gladys that may pass: signed out for a moment, timeout, too many requests. */
+const EVENT_RETRIED = [401, 403, 408, 429];
 
 export class AvalancheApp {
   constructor({
@@ -82,36 +95,94 @@ export class AvalancheApp {
     this.started = false;
     /** Set by stop() for good: no timer and no request after it. */
     this.closed = false;
+    /** The next reading; the next evaluation, on its own. */
     this.timer = undefined;
+    this.evalTimer = undefined;
+    /** Ends the waits in progress (see `wait`). */
+    this.waits = new Set();
     this.running = undefined;
     this.inflight = undefined;
     /** Drawn once per run: the homes do not all ask at the same second. */
     this.publishDelay =
       TIMINGS.publishDelayMin + random() * (TIMINGS.publishDelayMax - TIMINGS.publishDelayMin);
-    /** `{ due (monotonic) }` while the SLF asked to slow down. */
+    /** Wall clock minus monotonic clock, and the jumps ahead of the first one since. */
+    this.offset = now() - monotonic();
+    this.skipped = 0;
+    /** `{ due (bare monotonic, never shortened by a jump) }` while the SLF asked to slow down. */
     this.pause = undefined;
-    /** The clock of the SLF: `{ server (ms), mono }` from the last `Date` header read. */
+    /** The clock of the SLF: `{ server (ms), mono }` from the last answer. */
     this.anchor = undefined;
-    /** Language -> monotonic time of its last attempt (good or not). */
+    /** Language -> time (`clock()`) of its last attempt, good or not; the same, bare monotonic. */
     this.attemptMono = new Map();
-    /** The monotonic time of the last good read. */
+    this.attemptBare = new Map();
+    /** The time (`clock()`) of the last good read. */
     this.okMono = undefined;
-    /** Scene event key -> monotonic time before which it is not tried again. */
+    /** /data read at; and whether the SLF has answered since: until then /data is not confirmed. */
+    this.loadMono = undefined;
+    this.confirmed = false;
+    /** Scene event key -> time (`clock()`) before which it is not tried again. */
     this.outboxNext = new Map();
+    /** Events not in /data yet; a delivery in progress, and one asked for meanwhile. */
+    this.outboxUnsaved = false;
+    this.delivering = false;
+    this.deliverAgain = false;
     /** HTTP status of the last scene event, when Gladys refused it for good. */
     this.eventRefused = undefined;
-    /** The configuration resolved: { found, unknown, ambiguous, waiting }. */
+    /** The configuration resolved: { found, unknown, ambiguous, partial, waiting }. */
     this.places = resolveRegions([], new Map());
     /** Device id -> view (the last evaluation). */
     this.views = new Map();
     /** The current failure: { error, since (wall) } | undefined. */
     this.problem = undefined;
+    this.lastEvalMono = undefined;
     this.nextEvalMono = undefined;
     this.lastStatus = undefined;
     this.lastTestAt = -Infinity;
     this.lastTest = undefined;
     this.discovered = undefined;
     this.saveWarned = false;
+    /** The write to /data in progress, whether another is wanted, and whether the last failed. */
+    this.saving = undefined;
+    this.saveWanted = false;
+    this.saveFailed = false;
+  }
+
+  // --- Time ------------------------------------------------------------------
+
+  /**
+   * The time elapsed (ms, origin unknown): the monotonic clock, plus every jump
+   * ahead of the wall clock. The monotonic clock stops while the machine sleeps,
+   * and a clock late at the start is set right later: in both cases time has
+   * passed, and what is shown must age. A wall clock set back changes nothing.
+   */
+  clock() {
+    const before = this.monotonic();
+    const wall = this.now();
+    const mono = this.monotonic();
+    // Stopped between the two reads: they cannot be compared this time.
+    if (mono - before < SECOND) {
+      const jump = wall - mono - this.offset;
+      if (Math.abs(jump) > TIMINGS.clockJump) {
+        this.offset += jump;
+        if (jump > 0) this.skipped += jump;
+      }
+    }
+    return mono + this.skipped;
+  }
+
+  /** `promise`, or `fallback` after `ms` or at stop(): no timer is left either way. */
+  wait(promise, ms, fallback) {
+    return new Promise((resolve) => {
+      const end = (value) => {
+        this.timers.clearTimeout(timer);
+        this.waits.delete(cancel);
+        resolve(value);
+      };
+      const cancel = () => end(fallback);
+      const timer = this.timers.setTimeout(cancel, ms);
+      this.waits.add(cancel);
+      Promise.resolve(promise).then(end, cancel);
+    });
   }
 
   /** A bulletin not confirmed for longer than this is unknown. */
@@ -121,6 +192,13 @@ export class AvalancheApp {
 
   isStale(mono) {
     return this.okMono === undefined || mono - this.okMono > this.staleMs;
+  }
+
+  /** Why the last reading is not to be shown, or null. */
+  doubt(mono) {
+    if (this.confirmed) return this.isStale(mono) ? 'stale' : null;
+    const waited = mono - (this.loadMono ?? -Infinity) > TIMINGS.unconfirmedMax;
+    return waited || this.isStale(mono) ? 'unconfirmed' : null;
   }
 
   // --- Lifecycle -------------------------------------------------------------
@@ -201,20 +279,16 @@ export class AvalancheApp {
     }
     this.publisher.stop();
     this.inflight?.abort();
+    for (const cancel of [...this.waits]) cancel();
     if (this.loaded) {
-      await within(
-        this.store.save(this.memoryToSave()).catch(() => {}),
-        TIMINGS.stopSave,
-        this.timers,
-        undefined,
-      );
+      await this.wait(this.store.save(this.memoryToSave()), TIMINGS.stopSave, undefined);
     }
   }
 
   clearTimer() {
-    if (this.timer) {
-      this.timers.clearTimeout(this.timer);
-      this.timer = undefined;
+    for (const name of ['timer', 'evalTimer']) {
+      if (this[name]) this.timers.clearTimeout(this[name]);
+      this[name] = undefined;
     }
   }
 
@@ -258,7 +332,7 @@ export class AvalancheApp {
   /** Waits for /data at most `storeRetry`; otherwise says so and tries again every 10 s. */
   async ensureLoaded() {
     if (this.loaded) return true;
-    await within(this.startLoad(), TIMINGS.storeRetry, this.timers, undefined);
+    await this.wait(this.startLoad(), TIMINGS.storeRetry, undefined);
     if (this.loaded) return true;
     if (!this.storeTimer && !this.closed) {
       this.storeTimer = this.timers.setTimeout(async () => {
@@ -273,15 +347,17 @@ export class AvalancheApp {
 
   applyMemory(raw) {
     const now = this.now();
-    const mono = this.monotonic();
+    const mono = this.clock();
     this.memory = normalizeMemory(raw, now);
     this.loaded = true;
+    this.loadMono = mono;
     if (this.memory.pause && this.memory.pause.until > now) {
-      this.pause = { due: mono + (this.memory.pause.until - now) };
+      this.pause = { due: this.monotonic() + (this.memory.pause.until - now) };
     }
-    // Wall times of /data brought onto the monotonic clock.
+    // Wall times of /data brought onto the clock of this process.
     for (const [lang, at] of Object.entries(this.memory.attempts)) {
       this.attemptMono.set(lang, mono - (now - at));
+      this.attemptBare.set(lang, this.monotonic() - (now - at));
     }
     if (this.memory.reading) this.okMono = mono - (now - this.memory.reading.at);
   }
@@ -301,15 +377,46 @@ export class AvalancheApp {
     return { ...memory, reading: null };
   }
 
+  /**
+   * Writes the memory to /data: true once written, false when it failed or is
+   * not done after 5 s (a volume that hangs). One write at a time: what is asked
+   * meanwhile is written after it, once. Nothing depends on it but a restart.
+   */
   async save() {
     if (!this.loaded) return false;
-    try {
-      await this.store.save(this.memoryToSave());
-      return true;
-    } catch (err) {
-      this.logger.warn(`Saving /data failed: ${err?.message ?? 'error'}`);
-      return false;
+    this.saveWanted = true;
+    // Already known to hang or to fail: not waited for again.
+    if (this.saving && this.saveFailed) return false;
+    this.saving ??= this.writeMemory();
+    const ok = await this.wait(this.saving, TIMINGS.saveWait, false);
+    if (!ok && !this.closed) this.saveResult(false, 'no answer');
+    return ok;
+  }
+
+  async writeMemory() {
+    let ok = false;
+    while (this.saveWanted) {
+      this.saveWanted = false;
+      try {
+        await this.store.save(this.memoryToSave());
+        ok = true;
+        this.saveResult(true);
+      } catch (err) {
+        ok = false;
+        this.saveResult(false, err?.message ?? 'error');
+      }
     }
+    this.saving = undefined;
+    return ok;
+  }
+
+  /** Said in the status and the log when it changes, not at each try. */
+  saveResult(ok, why) {
+    if (this.saveFailed === !ok) return;
+    this.saveFailed = !ok;
+    if (ok) this.logger.info('/data is written again');
+    else this.logger.warn(`Saving /data failed: ${why}`);
+    this.publishStatus();
   }
 
   // --- Regions and devices --------------------------------------------------------
@@ -338,9 +445,12 @@ export class AvalancheApp {
   }
 
   async publishDevices() {
-    const devices = this.places.found.map((id) =>
-      buildDevice(this.gladys, { id, name: this.nameOf(id) }, this.config.language),
-    );
+    const same = (a, b) => normalizeName(a) === normalizeName(b);
+    const devices = this.places.found.map((id) => {
+      const name = this.nameOf(id);
+      const twin = [...this.memory.regions].some(([other, n]) => other !== id && same(n, name));
+      return buildDevice(this.gladys, { id, name, twin }, this.config.language);
+    });
     const signature = JSON.stringify(devices);
     if (signature === this.discovered) return;
     try {
@@ -375,9 +485,9 @@ export class AvalancheApp {
 
   // --- Pacing --------------------------------------------------------------------
 
-  pauseLeft(mono) {
+  pauseLeft() {
     if (!this.pause) return 0;
-    const left = Math.min(Math.max(0, this.pause.due - mono), TIMINGS.pauseMax);
+    const left = Math.min(Math.max(0, this.pause.due - this.monotonic()), TIMINGS.pauseMax);
     if (left <= 0) this.pause = undefined;
     return left;
   }
@@ -387,34 +497,56 @@ export class AvalancheApp {
     return this.config.regions.length > 0 || this.watched().length > 0;
   }
 
-  /**
-   * The monotonic time from which the bulletin may be read, from the caller's
-   * clock read: an interval after the last attempt in this language, moved
-   * later (never sooner) to just after the end of a bulletin or its announced
-   * update when that falls in the interval that follows; then the pause.
-   */
-  dueAt(mono) {
-    const last = this.attemptMono.get(this.config.language);
-    let due = last === undefined ? mono : last + this.config.pollMs;
-    if (last !== undefined && !this.problem) due = this.afterPublication(due, mono);
-    return Math.max(due, mono + this.pauseLeft(mono));
+  /** How long after the last attempt the next one comes. */
+  interval() {
+    const { retries } = this.memory;
+    const { pollMs } = this.config;
+    // After a restart, the bulletin of /data is confirmed soon.
+    if (retries === 0) return this.confirmed ? pollMs : Math.min(TIMINGS.retry[0], pollMs);
+    return Math.min(TIMINGS.retry[retries - 1] ?? pollMs, pollMs);
   }
 
-  afterPublication(due, mono) {
+  /**
+   * The time (`clock()`) from which the bulletin may be read, from the caller's
+   * clock read: an interval after the last attempt in this language, moved to
+   * just after the publication of a new bulletin; never within 5 min of the
+   * last attempt, whatever the wall clock did; then the pause.
+   */
+  dueAt(mono) {
+    const { language } = this.config;
+    const pause = mono + this.pauseLeft();
+    const last = this.attemptMono.get(language);
+    if (last === undefined) return pause;
+    let due = last + this.interval();
+    if (this.memory.retries === 0 && this.confirmed) due = this.afterPublication(last, due, mono);
+    const bare = this.attemptBare.get(language) ?? -Infinity;
+    const floor = mono + (bare + TIMINGS.retry[0] - this.monotonic());
+    return Math.max(due, floor, pause);
+  }
+
+  /**
+   * The next end of a bulletin or announced update since the last attempt: read
+   * just after it, whether the interval falls later (the level would stay
+   * unknown) or a little sooner (the reading would be for nothing).
+   */
+  afterPublication(last, due, mono) {
     const reading = this.memory.reading;
     const offset = mono - this.sourceNow(mono) + this.publishDelay;
     let target = Infinity;
     for (const id of this.regionIds()) {
       for (const { validTo, nextUpdate } of reading?.bulletins.get(id) ?? []) {
         for (const at of [validTo, nextUpdate]) {
-          if (at !== null && at + offset > due) target = Math.min(target, at + offset);
+          // A few seconds of margin: the `Date` header only gives whole seconds.
+          if (at !== null && at + offset > last + TIMINGS.clockJump)
+            target = Math.min(target, at + offset);
         }
       }
     }
-    return target < due + this.config.pollMs ? target : due;
+    if (target >= due + this.config.pollMs) return due;
+    return Math.max(target, last + TIMINGS.retry[0]);
   }
 
-  /** The next scene event to try again (monotonic), or Infinity. */
+  /** The next scene event to try again, or Infinity (one that waits for a level: every minute). */
   nextEventAt() {
     let next = Infinity;
     for (const key of Object.keys(this.memory.outbox)) {
@@ -423,32 +555,38 @@ export class AvalancheApp {
     return next;
   }
 
+  /** The two timers: the next reading and, whatever the first one does, the next evaluation. */
   schedule() {
     this.clearTimer();
     if (this.closed || !this.loaded) return;
-    const mono = this.monotonic();
-    const due = this.wanted() ? this.dueAt(mono) : Infinity;
-    const evalAt = Math.max(
-      Math.min(this.nextEvalMono ?? Infinity, this.nextEventAt()),
-      mono + TIMINGS.evalGap,
+    const mono = this.clock();
+    if (this.wanted()) {
+      this.timer = this.timers.setTimeout(
+        () => {
+          this.timer = undefined;
+          const now = this.clock();
+          if (this.wanted() && now >= this.dueAt(now)) this.tick();
+          else this.schedule();
+        },
+        Math.max(0, this.dueAt(mono) - mono),
+      );
+    }
+    const evalAt = Math.min(
+      (this.lastEvalMono ?? mono) + TIMINGS.evalMax,
+      this.nextEvalMono ?? Infinity,
+      this.nextEventAt(),
     );
-    const at = Math.min(due, evalAt);
-    if (at === Infinity) return;
-    this.timer = this.timers.setTimeout(
+    this.evalTimer = this.timers.setTimeout(
       () => {
-        this.timer = undefined;
-        if (this.closed) return;
-        const now = this.monotonic();
-        if (this.wanted() && now >= this.dueAt(now)) {
-          this.tick();
-          return;
-        }
+        this.evalTimer = undefined;
         this.evaluateAll()
+          // /data could not be written: tried again at each evaluation.
+          .then(() => (this.saveFailed ? this.save() : undefined))
           .then(() => this.publishStatus())
           .catch((err) => this.logger.warn(`Evaluation failed: ${err?.message ?? err}`))
           .finally(() => this.schedule());
       },
-      Math.max(0, at - mono),
+      Math.max(evalAt - mono, TIMINGS.evalGap),
     );
   }
 
@@ -466,18 +604,18 @@ export class AvalancheApp {
 
   /** For a button: waits for the reading in progress, or for one when it is due. */
   async readForButton() {
-    const mono = this.monotonic();
+    const mono = this.clock();
     if (!this.loaded || (!this.running && mono < this.dueAt(mono))) return;
-    await within(this.tick(), TIMINGS.buttonWait, this.timers, undefined);
+    await this.wait(this.tick(), TIMINGS.buttonWait, undefined);
   }
 
   // --- Network -------------------------------------------------------------------
 
   /**
-   * The time of the SLF now: its last `Date` header moved on by the monotonic
-   * clock; before the first answer the wall clock, never behind the last answer.
+   * The time of the SLF now: its last `Date` header moved on by the time
+   * elapsed; before the first answer the wall clock, never behind the last answer.
    */
-  sourceNow(mono = this.monotonic()) {
+  sourceNow(mono = this.clock()) {
     if (this.anchor) return this.anchor.server + (mono - this.anchor.mono);
     return Math.max(this.now(), this.memory.reading?.serverAt ?? 0);
   }
@@ -511,7 +649,7 @@ export class AvalancheApp {
     } finally {
       this.inflight = undefined;
     }
-    const mono = this.monotonic();
+    const mono = this.clock();
     const server = parseDateHeader(answer.headers?.date);
     const error = statusError(answer, server ?? this.now(), { conditional: Boolean(etag) });
     if (error) throw error;
@@ -539,8 +677,9 @@ export class AvalancheApp {
         covered: new Set(),
       };
     }
-    if (server !== undefined) this.anchor = { server, mono };
+    this.anchor = { server: server ?? this.sourceNow(mono), mono };
     this.okMono = mono;
+    this.confirmed = true;
     this.memory.reading = reading;
   }
 
@@ -556,10 +695,12 @@ export class AvalancheApp {
   async cycle() {
     if (this.closed || !this.loaded) return;
     const lang = this.config.language;
-    // The attempt reaches /data before the first byte: a restart loop never
-    // reads faster than the interval.
-    this.attemptMono.set(lang, this.monotonic());
+    // The attempt reaches /data before the first byte, counted as failed until
+    // it succeeds: a restart loop never reads faster.
+    this.attemptMono.set(lang, this.clock());
+    this.attemptBare.set(lang, this.monotonic());
     this.memory.attempts[lang] = this.now();
+    this.memory.retries = Math.min(this.memory.retries + 1, TIMINGS.retry.length + 1);
     await this.save();
     if (this.closed) return;
     try {
@@ -570,6 +711,7 @@ export class AvalancheApp {
     } catch (err) {
       if (this.closed || err?.kind === 'aborted') return;
       if (err?.kind === 'rate_limited' || err?.kind === 'unavailable') this.setPause(err);
+      if (NOT_RETRIED.includes(err?.kind)) this.memory.retries = TIMINGS.retry.length + 1;
       this.problem = { error: errorText(err), since: this.problem?.since ?? this.now() };
       this.logger.warn(`Reading the bulletin failed: ${errorReason(err)}`);
       if (!(err instanceof SlfError)) this.logger.error('Unexpected error', err);
@@ -577,10 +719,20 @@ export class AvalancheApp {
     if (this.closed) return;
     this.memory.fired = pruneFired(this.memory.fired, this.sourceNow());
     this.resolvePlaces();
+    if (!this.problem && !this.lacking()) this.memory.retries = 0;
+    // What is shown first: neither /data nor the Discovery holds it.
+    await this.evaluateAll();
     await this.save();
     await this.publishDevices();
-    await this.evaluateAll();
     await this.publishStatus();
+  }
+
+  /** A region left without its bulletin by a good answer: not published yet, or damaged. */
+  lacking() {
+    const mono = this.clock();
+    return this.regionIds().some((id) =>
+      ['expired', 'unreadable'].includes(this.viewOf(id, mono).reason),
+    );
   }
 
   // --- Evaluation ------------------------------------------------------------------
@@ -591,7 +743,7 @@ export class AvalancheApp {
       name: this.nameOf(id),
       reading: this.memory.reading,
       now: this.sourceNow(mono),
-      stale: this.isStale(mono),
+      doubt: this.doubt(mono),
     });
   }
 
@@ -604,10 +756,11 @@ export class AvalancheApp {
 
   async evaluateOnce() {
     if (!this.loaded || this.closed) return;
-    const mono = this.monotonic();
+    const mono = this.clock();
+    this.lastEvalMono = mono;
     const { language } = this.config;
     const watched = this.watched();
-    const pending = [];
+    const events = [];
     let changed = false;
     for (const { deviceId, id } of watched) {
       const view = this.viewOf(id, mono);
@@ -617,7 +770,7 @@ export class AvalancheApp {
       push(FEATURES.BULLETIN, {
         text: joinParts(bulletinParts(view, language), LIMITS.stateText, language),
       });
-      pending.push(
+      events.push(
         ...levelEvents({
           deviceId,
           view,
@@ -635,46 +788,61 @@ export class AvalancheApp {
       watched.map((w) => w.id),
       t,
     );
-    const staleAt = this.isStale(mono) ? Infinity : this.okMono + this.staleMs + 1;
-    this.nextEvalMono = Math.min(change === null ? Infinity : mono + (change - t), staleAt);
+    const doubtAt = Math.min(
+      this.okMono === undefined ? Infinity : this.okMono + this.staleMs + 1,
+      this.confirmed ? Infinity : this.loadMono + TIMINGS.unconfirmedMax + 1,
+    );
+    this.nextEvalMono = Math.min(
+      change === null ? Infinity : mono + (change - t),
+      doubtAt > mono ? doubtAt : Infinity,
+    );
     if (changed) this.gladys.requestWidgetRefresh?.(WIDGETS.BULLETIN);
     await this.publisher
       .flush()
       .catch((err) => this.logger.warn(`Sending to Gladys failed: ${err?.message ?? err}`));
-    await this.sendEvents(pending);
+    this.sendEvents(events);
   }
 
   /**
-   * The scene events: each one goes first to the outbox of /data ("to send"),
-   * and only once that is saved is it sent; it is marked sent ("fired") only
-   * after Gladys accepted it. A failure that may pass (network, 5xx, 429,
-   * timeout) is tried again, 1 min later then doubled up to 30 min, until the
-   * end of its bulletin (50 tries at most); a refusal for good (400, 404) is
-   * not sent again and is said in the status until an event passes.
+   * The scene events: each one goes to the outbox of /data ("to send") before
+   * it is sent, and is marked sent ("fired") after Gladys accepted it. When
+   * /data cannot be written it is sent all the same, once as long as this
+   * process lives: an alert matters more than a double after a restart. A
+   * failure that may pass (network, 5xx, 401, 403, 408, 429) is tried again,
+   * 1 min later then doubled up to 30 min, until the end of its bulletin (50
+   * tries at most); a refusal for good (400, 404...) is not sent again and is
+   * said in the status until an event passes. Not waited for by the evaluation:
+   * Gladys slow to answer never keeps an old level on show.
    */
-  async sendEvents(pending) {
-    const fresh = pending.filter((p) => !this.memory.outbox[p.key]);
-    if (fresh.length) {
-      for (const p of fresh) {
-        this.memory.outbox[p.key] = { event: p.event, until: p.until, tries: 0 };
-      }
-      if (!(await this.save())) {
-        // Not saved: not sent (sent later, once /data takes it).
-        for (const p of fresh) delete this.memory.outbox[p.key];
-        return;
-      }
+  sendEvents(events) {
+    for (const { key, event, until } of events) {
+      this.memory.outbox[key] = { event, until, tries: 0 };
+      this.outboxUnsaved = true;
     }
-    await this.flushOutbox();
+    this.deliverAgain = true;
+    if (!this.delivering) this.deliver();
   }
 
-  /** The bulletin fell below the level of this event since: it is no longer true. */
-  outdated(key) {
-    const { region, mark } = parseKey(key);
-    const view = [...this.views.values()].find((v) => v.id === region);
-    return view === undefined || (view.level !== null && view.level < mark);
+  /** One delivery at a time. */
+  async deliver() {
+    this.delivering = true;
+    while (this.deliverAgain && !this.closed) {
+      this.deliverAgain = false;
+      try {
+        await this.flushOutbox();
+      } catch (err) {
+        this.logger.error('Sending the scene events failed', err);
+      }
+    }
+    this.delivering = false;
+    if (Object.keys(this.memory.outbox).length) this.schedule();
   }
 
   async flushOutbox() {
+    if (this.outboxUnsaved) {
+      this.outboxUnsaved = false;
+      await this.save();
+    }
     let changed = false;
     const refusedBefore = this.eventRefused;
     const drop = (key) => {
@@ -684,10 +852,19 @@ export class AvalancheApp {
     };
     for (const [key, entry] of Object.entries(this.memory.outbox)) {
       if (this.closed) return;
-      const mono = this.monotonic();
-      if (entry.until <= this.sourceNow(mono) || this.outdated(key)) {
+      // Judged now, not at the last evaluation.
+      const mono = this.clock();
+      const { region, mark } = parseKey(key);
+      const { level } = this.viewOf(region, mono);
+      const followed = this.watched().some((w) => w.id === region);
+      if (entry.until <= this.sourceNow(mono) || !followed || (level !== null && level < mark)) {
         drop(key);
         this.logger.warn(`Scene event ${key} given up: no longer current`);
+        continue;
+      }
+      // An unknown level fires nothing: kept until the level is known again.
+      if (level === null) {
+        this.outboxNext.delete(key);
         continue;
       }
       if (entry.tries >= EVENT_TRIES) {
@@ -707,7 +884,7 @@ export class AvalancheApp {
         this.eventRefused = undefined;
       } catch (err) {
         const status = err?.status;
-        if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+        if (status >= 400 && status < 500 && !EVENT_RETRIED.includes(status)) {
           drop(key);
           this.memory.fired[key] = this.now();
           this.eventRefused = status;
@@ -717,7 +894,7 @@ export class AvalancheApp {
             TIMINGS.eventRetryMax,
             TIMINGS.eventRetry * 2 ** Math.min(entry.tries - 1, 10),
           );
-          this.outboxNext.set(key, this.monotonic() + wait);
+          this.outboxNext.set(key, this.clock() + wait);
           this.logger.warn(`Scene event ${key} failed, tried again later: ${err?.message ?? err}`);
         }
       }
@@ -737,36 +914,39 @@ export class AvalancheApp {
       .catch((err) => this.logger.warn(`setConnectionStatus failed: ${err.message}`));
   }
 
-  /** What to say about the typed regions, and about a refused scene event. */
+  /** What to say about the typed regions, /data and a refused scene event. */
   notes() {
-    const { unknown, ambiguous, waiting } = this.places;
+    const { unknown, ambiguous, partial, waiting } = this.places;
     const { invalid, dropped } = this.config;
     return [
       ...unknown.map((entry) => S.unknown(entry)),
       ...ambiguous.map(({ entry, matches }) => S.ambiguous(entry, matches)),
+      ...partial.map((match) => S.partial(match)),
       waiting ? S.waiting(waiting) : null,
       invalid.length ? S.invalid(invalid) : null,
       dropped ? S.dropped(dropped) : null,
+      this.saveFailed ? S.storeNotSaved : null,
       this.eventRefused ? S.eventRefused(this.eventRefused) : null,
     ];
   }
 
   /** The state of the readings: { ok, message }. `ok` only with a current answer of the SLF. */
   health() {
-    const mono = this.monotonic();
-    const stale = this.isStale(mono);
+    const mono = this.clock();
+    const doubt = this.doubt(mono);
     if (this.problem) {
-      const left = this.pauseLeft(mono);
+      const left = this.pauseLeft();
       return {
-        ok: !stale,
+        ok: doubt === null,
         message: both(
-          S.failing(this.problem.error, this.problem.since, stale),
+          S.failing(this.problem.error, this.problem.since, doubt !== null),
           left > 0 ? S.paused(left) : null,
         ),
       };
     }
     const { reading } = this.memory;
-    if (!reading || stale) return { ok: false, message: S.notRead };
+    if (!reading) return { ok: false, message: S.notRead };
+    if (doubt) return { ok: false, message: doubt === 'stale' ? S.notRead : S.unconfirmed };
     if (reading.empty) return { ok: true, message: S.offSeason };
     const watched = this.watched();
     const lacking = watched.filter(({ id }) => this.viewOf(id, mono).level === null).length;
@@ -804,7 +984,7 @@ export class AvalancheApp {
     }
     const { language } = this.config;
     // Evaluated now: a bulletin that has just expired is not given as current.
-    const view = this.viewOf(id, this.monotonic());
+    const view = this.viewOf(id, this.clock());
     const content = bulletinParts(view, language);
     const iso = (ms) => (view.bulletin ? new Date(ms).toISOString() : '');
     return {
@@ -827,21 +1007,21 @@ export class AvalancheApp {
       const text = S.pickDevice[lang] ?? S.pickDevice.en;
       return { ttl_seconds: 300, components: [{ type: 'text', text, variant: 'body' }] };
     }
-    return bulletinWidget(this.viewOf(id, this.monotonic()), lang);
+    return bulletinWidget(this.viewOf(id, this.clock()), lang);
   }
 
   // --- Buttons ----------------------------------------------------------------------
 
   /** "Test": what is known; reads only when a reading is due (never faster than the interval). */
   async testConnection() {
-    const mono = this.monotonic();
+    const mono = this.clock();
     if (mono - this.lastTestAt < TIMINGS.testGap && this.lastTest) {
       return both(S.tooSoon, this.lastTest);
     }
     this.lastTestAt = mono;
     if (!this.loaded) return S.storeUnreadable;
     await this.readForButton();
-    const after = this.monotonic();
+    const after = this.clock();
     this.lastTest = both(
       this.health().message,
       this.memory.regions.size ? S.regionsKnown(this.memory.regions.size) : null,
