@@ -272,7 +272,7 @@ test('event: a 400 is given up at once and said, until an event passes', async (
 
 test('event: waiting while the level falls below its mark: dropped, no longer true', async (t) => {
   const store = createMemoryStore();
-  const { gladys, clock, slf } = await build(t, { store });
+  const { gladys, clock, slf, logger } = await build(t, { store });
   const real = gladys.publishSceneEvent.bind(gladys);
   gladys.publishSceneEvent = async () => {
     throw new Error('down');
@@ -285,4 +285,7 @@ test('event: waiting while the level falls below its mark: dropped, no longer tr
   await clock.advance(HOUR);
   assert.deepEqual(marks(gladys), ['2']);
   assert.deepEqual(store.data.outbox, {});
+  const why = logger.lines.filter((l) => l.includes('given up'));
+  assert.equal(why.length, 1);
+  assert.match(why[0], /\|3 given up: no longer current/, 'the true reason in the log');
 });
